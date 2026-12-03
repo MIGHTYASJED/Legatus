@@ -1,0 +1,179 @@
+# Every file, and what it does
+
+Use this as a map. Paths are from the repo root. "Key members" lists the classes and
+functions you are most likely to be asked about.
+
+```
+Legatus/
+├─ README.md, .gitignore, Legatus.sln
+├─ docs/                                   (these documents)
+├─ database/
+│  ├─ 01_create_database.sql
+│  ├─ 02_tables.sql
+│  ├─ 03_triggers_procedures_views.sql
+│  ├─ 04_email_codes_and_faster_saves.sql
+│  └─ 05_vector_memory.sql
+└─ src/
+   ├─ Legatus.Server/
+   │  ├─ Legatus.Server.csproj, appsettings.json, Program.cs, ApiError.cs
+   │  ├─ Properties/launchSettings.json
+   │  ├─ Ai/      IAiProvider.cs, AiProviderBase.cs, ClaudeProvider.cs, GeminiProvider.cs,
+   │  │           GroqProvider.cs, OpenRouterProvider.cs, AiGateway.cs, AiOptions.cs,
+   │  │           AiEndpoints.cs, Transcriber.cs
+   │  ├─ Auth/    AuthEndpoints.cs, PasswordHasher.cs, ClaimsPrincipalExtensions.cs,
+   │  │           EmailSender.cs, EmailVerification.cs, GoogleSignIn.cs
+   │  ├─ Data/    Database.cs, UserRepository.cs
+   │  ├─ State/   StateEndpoints.cs, StateRepository.cs, JsonFields.cs
+   │  └─ wwwroot/ index.html, css/style.css, js/bridge.js, js/app.js
+   └─ Legatus.Desktop/
+      ├─ Legatus.Desktop.csproj, appsettings.json
+      ├─ App.xaml, App.xaml.cs
+      ├─ MainWindow.xaml, MainWindow.xaml.cs
+      └─ DesktopActions.cs
+```
+
+---
+
+## Root
+
+| File | What it does |
+|---|---|
+| `README.md` | Overview, quick start, links to these docs. |
+| `START-HERE.md` | Master map: which document answers which question. |
+| `.gitignore` | Keeps build output and personal files out of git: `bin/`, `obj/`, `.vs/`, `*.user`. |
+| `Legatus.sln` | Visual Studio solution with both projects (`Legatus.Server`, `Legatus.Desktop`) inside a `src` solution folder. Open this in Visual Studio. |
+| `docs/*.md` | Setup, email codes, production mode, AI, architecture, files, database, features, API, troubleshooting, viva. |
+
+---
+
+## `database/`
+
+Run in this order in SSMS. Details of every object: [DATABASE.md](DATABASE.md).
+
+| File | What it does |
+|---|---|
+| `01_create_database.sql` | Creates the `Legatus` database if it does not exist (`IF DB_ID(N'Legatus') IS NULL`). Safe to re-run. |
+| `02_tables.sql` | Creates all **17 tables** with primary keys, foreign keys (`ON DELETE CASCADE` or `NO ACTION`), `UNIQUE` and `CHECK` constraints, defaults, the **filtered unique index** `UX_Agents_OneModeratorPerUser`, and the index `IX_AiCalls_User_CalledAt`. Starts with `SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON` (needed for the filtered index). Not re-runnable (tables already exist the 2nd time). |
+| `03_triggers_procedures_views.sql` | Same `SET` options, then `CREATE OR ALTER` (re-runnable): trigger `trg_Agents_ProtectModerator`, procedures `usp_CreateUser` and `usp_LogAiCall`, views `vw_ChatOverview` and `vw_AiUsageByDay`. |
+| `05_vector_memory.sql` | Vector memory: on SQL Server 2025+ sets compatibility level 170 if needed and creates `MemoryEmbeddings (Model, TextHash, Embedding VECTOR(768), CreatedAt)`. On older versions it only prints a message. Re-runnable. |
+| `04_email_codes_and_faster_saves.sql` | Adds `Users.EmailVerifiedAt` (existing accounts are marked verified), table `EmailCodes`, procedure `usp_SaveEmailCode`, and `RowHash BINARY(32)` on `Agents`, `Projects`, `Chats`, `Messages`. Every step checks first (`COL_LENGTH`, `OBJECT_ID`, `CREATE OR ALTER`), so it is re-runnable and upgrades an older database without losing data. |
+
+---
+
+## `src/Legatus.Server/` — the ASP.NET Core 8 server
+
+### Project and configuration
+
+| File | What it does |
+|---|---|
+| `Legatus.Server.csproj` | Web SDK project targeting `net8.0`, with `<RollForward>Major</RollForward>` (runs on a newer .NET when 8 isn't installed). Nullable + implicit usings on. Two packages: `Microsoft.Data.SqlClient` 5.2.2 and `Microsoft.AspNetCore.Authentication.Google` 8.0.11. Has `<UserSecretsId>legatus-server-7d2c1f0e</UserSecretsId>` so `dotnet user-secrets` works. |
+| `appsettings.json` | `"Urls"` (the address: `http://localhost:5080`), `ConnectionStrings:Legatus`, the `"Email"` section (SMTP for the sign-up codes), `"Authentication:Google"` (OAuth client id and secret), the `"Ai"` section (keys, model names, `MaxTokens`), and log levels. |
+| `Properties/launchSettings.json` | One profile, `Legatus.Server`, used by `dotnet run` and Visual Studio F5. Sets `ASPNETCORE_ENVIRONMENT=Development` (so user secrets load) and does not open a browser. It has no `applicationUrl`, so the address still comes from `"Urls"` in `appsettings.json`. |
+
+### Top level
+
+| File | Key members | What it does |
+|---|---|---|
+| `Program.cs` | top-level statements | **Composition root.** Registers services for dependency injection (database, repositories, `PasswordHasher`, `EmailSender`, `EmailVerification`, cookie authentication, Google sign-in **only when its client id and secret are set**, the `"auth"` (per IP) and `"ai"` (per account) rate-limit policies, `AiOptions`, `HttpClient`, the four `IAiProvider`s (the gateway sorts them by `Ai:Order`), `AiGateway`, `Transcriber`), builds the pipeline (`UseDefaultFiles`, `UseStaticFiles`, `UseAuthentication`, `UseAuthorization`, `UseRateLimiter`) and maps the endpoints. The local function **`CheckUserStillExistsAsync`** is the cookie's `OnValidatePrincipal` event: on every request with a cookie it checks the user id + email still exist (`UserRepository.ExistsAsync`) and otherwise rejects the cookie. |
+| `ApiError.cs` | `ApiError.Create(status, code, message)` | Every API error has one JSON shape: `{ "code": "...", "message": "..." }`. |
+
+### `Ai/` — talking to Claude, Groq, Gemini and OpenRouter
+
+| File | Key members | What it does |
+|---|---|---|
+| `IAiProvider.cs` | `interface IAiProvider` (`Name`, `IsConfigured`, `ModelFor(tier)`, `StreamAsync(prompt, tier, onText, ct)`); `class AiProviderException(StatusCode, message)` | The contract every AI provider follows, and the error type they throw. |
+| `AiProviderBase.cs` | `abstract class AiProviderBase : IAiProvider`; abstract `Name`, `CreateRequest(prompt, model)`, `ReadText(JsonNode)`; `StreamAsync`; `JsonBody(object)`; private `Shorten` | Shared logic: build the request, send it with `ResponseHeadersRead` (so streaming starts at once), turn non-2xx into `AiProviderException` (body shortened to 300 chars), then read the **SSE** stream line by line (`data: ...`, skipping `[DONE]`), throw on an `error` event, and pass each piece of text to `onText`. 2-minute timeout. |
+| `ClaudeProvider.cs` | `sealed class ClaudeProvider : AiProviderBase` | POST `https://api.anthropic.com/v1/messages` with headers `x-api-key` and `anthropic-version: 2023-06-01`. Reads text from `content_block_delta` events (`delta.text`). |
+| `GeminiProvider.cs` | `sealed class GeminiProvider : AiProviderBase` | POST `.../v1beta/models/{model}:streamGenerateContent?alt=sse` with header `x-goog-api-key`. Sets `thinkingConfig.thinkingLevel = "low"` (the lowest level every current Flash model accepts) so "thinking" uses little of the token limit. Reads `candidates[0].content.parts[].text`. |
+| `GroqProvider.cs` | `sealed class GroqProvider : AiProviderBase` | POST `https://api.groq.com/openai/v1/chat/completions` (OpenAI-compatible) with `Authorization: Bearer`. Reads `choices[0].delta.content`. |
+| `OpenRouterProvider.cs` | `sealed class OpenRouterProvider : AiProviderBase` | POST `https://openrouter.ai/api/v1/chat/completions` (OpenAI-compatible, same as Groq) with `Authorization: Bearer` and an `X-Title: Legatus` header. Default model `openrouter/free`. |
+| `AiGateway.cs` | `sealed class AiGateway`; `IsConfigured`; `StreamAsync(userId, prompt, tier, onText, ct)`; private `LogAsync` | The **fallback chain**. Tries each configured provider in order; logs every attempt via `EXEC dbo.usp_LogAiCall`; falls back only if no text was sent yet; throws the last error if all fail, or a 503 "No AI provider is configured" if none has a key. Logging failures never break a reply. Pressing Stop is not logged as a failure. |
+| `AiOptions.cs` | `AiOptions` (`MaxTokens`, `Order`, `EmbeddingModel`, `Claude`, `Gemini`, `Groq`, `OpenRouter`); `ProviderOptions` (`ApiKey`, `Model`, `QuickModel`, `IsConfigured`, `ModelFor(tier)`); `GroqOptions : ProviderOptions` (`TranscribeModel`) | Typed version of the `"Ai"` section. A provider is "configured" when it has both a key and a model. `ModelFor("quick")` returns `QuickModel` if set, else `Model`. |
+| `AiEndpoints.cs` | `record CompleteRequest(Prompt, Tier)`, `record MemoryRankRequest(Query, Lists, K)`; `Map`; `CompleteAsync`; `RankMemoryAsync`; `TranscribeAsync` | `POST /api/memory/rank` (vector recall; any failure → 503 so the page uses keyword recall), `GET /api/ai/status`, `POST /api/ai/complete` (streams plain text; turns provider errors into `429 rate_limited` / `502 ai_error`), `POST /api/ai/transcribe` (`503 not_configured` without a Groq key, `502 ai_error` if Groq fails). See [API.md](API.md). |
+| `EmbeddingService.cs` | `sealed class EmbeddingService`; `IsConfigured`; `RankAsync(query, lists, k, ct)`; `LogAsync`; private `EmbedAsync`, `SaveAsync`, `Clean`, `Hash` | **Vector recall.** Hashes each memory text (SHA-256), embeds the new ones with Gemini `batchEmbedContents` (`gemini-embedding-001`, 768 dims) and caches them in `MemoryEmbeddings`, embeds the question, and lets SQL Server rank with `VECTOR_DISTANCE('cosine', …)`. Returns the k closest positions per list. |
+| `Transcriber.cs` | `sealed class Transcriber`; `IsConfigured`; `TranscribeAsync(IFormFile, ct)` | Sends the mic recording to Groq's Whisper endpoint `.../audio/transcriptions` as multipart form data and returns the text. Accepts content types with parameters such as `audio/webm;codecs=opus` (falls back to `audio/webm`). |
+
+### `Auth/` — accounts
+
+| File | Key members | What it does |
+|---|---|---|
+| `AuthEndpoints.cs` | records `SignUpRequest`, `SignInRequest`, `VerifyRequest`, `ResendRequest`; `Map`; `SignUpAsync`; `SignInAsync`; `VerifyAsync`; `ResendAsync`; `CreatePrincipal`; `SignInCookieAsync` | `/api/auth/signup` (204, emails a code), `/login` (200 `{name}`, or `403 not_verified`), `/verify` (200 `{name}` + cookie), `/resend` — all under the `"auth"` rate limit — plus `/logout`, `/options`, `/google` and `/me`. Emails are trimmed and lower-cased. Sign-up validates name/email/password (same rules as the form). `CreatePrincipal` builds the cookie's two claims, the user id (`NameIdentifier`) and the email; Google sign-in uses it too. |
+| `EmailSender.cs` | `EmailOptions` (`Host`, `Port`, `UserName`, `Password`, `From`, `IsConfigured`); `sealed class EmailSender`; `SendAsync(to, subject, body)` | Sends a plain-text email with `SmtpClient` (STARTTLS). Not configured + Development: writes the email to the server log instead, so the app works without SMTP. |
+| `EmailVerification.cs` | enums `SendCodeResult`, `CheckCodeResult`; `SendCodeAsync(userId, email)`; `CheckCodeAsync(userId, code)` | The 6-digit code: made with `RandomNumberGenerator`, emailed, stored only as a PBKDF2 hash (`usp_SaveEmailCode`). Max one email per 30 s, valid 10 minutes, 5 tries. A correct code sets `Users.EmailVerifiedAt` and deletes the code. |
+| `GoogleSignIn.cs` | `OnCreatingTicketAsync`, `OnRemoteFailureAsync` | Events of ASP.NET Core's Google handler. After Google answers: requires a verified email, finds or creates the account, and replaces Google's claims with ours (same cookie as a password sign-in). On failure or cancel: back to `/?signin=google_failed#login`. |
+| `PasswordHasher.cs` | `Hash(password)`, `Verify(password, stored)` | **PBKDF2** with SHA-256, 100,000 iterations, 16-byte random salt, 32-byte hash. Stored as `pbkdf2$100000$<salt base64>$<hash base64>`. Verify uses `CryptographicOperations.FixedTimeEquals` (constant time). |
+| `ClaimsPrincipalExtensions.cs` | `GetUserId(this ClaimsPrincipal)` | Extension method: reads the user id from the cookie's `NameIdentifier` claim. |
+
+### `Data/` — SQL access
+
+| File | Key members | What it does |
+|---|---|---|
+| `Database.cs` | `OpenAsync()`; static `Command(connection, transaction, sql, params (Name, Value)[])` | The one place connections and commands are made. Reads `ConnectionStrings:Legatus` (throws a clear error if missing). `Command` adds **named parameters** (never string concatenation → no SQL injection), sends `null` as SQL `NULL`, and sends `DateTime` as `DATETIME2` so milliseconds are kept. |
+| `UserRepository.cs` | `record UserRecord(UserId, FullName, PasswordHash, EmailVerified)`; `NoPassword`; `CreateAsync`; `FindByEmailAsync`; `GetNameAsync`; `SignInWithGoogleAsync`; `ExistsAsync`; `RecordLoginAsync` | `CreateAsync` runs `EXEC dbo.usp_CreateUser`; on error **2627** (duplicate email) it gives an **unverified** account with that email the new name and password, and returns `null` only if the account is verified. `SignInWithGoogleAsync` finds or creates the account, marks it verified, and removes the password of an account that was never verified. `ExistsAsync(userId, email)` is used by the cookie check. `RecordLoginAsync` sets `LastLoginAt`. |
+
+### `State/` — saving the app's data
+
+| File | Key members | What it does |
+|---|---|---|
+| `StateEndpoints.cs` | `Map` | `GET /api/state` (200 JSON, or 204 if never saved) and `PUT /api/state` (204). Both need sign-in. |
+| `StateRepository.cs` | `LoadAsync(userId)`; `SaveAsync(userId, state)`; private `SaveSettingsAsync`, `SaveAgentsAsync`, `SaveProjectsAsync`, `SaveChatsAsync`, `SaveChatRowAsync`, `SaveMessagesAsync`, `InsertMessageAsync`, `SaveAgentListAsync`, `SaveTextListAsync`, `ReadStoredMessagesAsync`, `RowHash`; reader helpers `Str/Int/Bool/Time`; nested `Writer` class (`Command`, `ExecAsync`, `InsertAsync`, `ReadStoredAsync`, `SetPositionAsync`); record `StoredRow(Id, Position, Hash)` | **JSON ⇄ tables.** Load = one batch of 15 `SELECT`s read with `NextResultAsync`, using dictionaries (`agentsById`, `chatsById`, …) to attach child rows to their parents. Save = one transaction with `sp_getapplock` that writes **only what changed**: each agent, project, chat and message is compared with its stored `RowHash` (SHA-256 of its JSON, keys sorted) and skipped if equal; changed rows are updated, new ones inserted (`INSERT ... OUTPUT INSERTED.Id`), missing ones deleted. See [ARCHITECTURE.md §6](ARCHITECTURE.md#6-how-state-is-saved). |
+| `JsonFields.cs` | `Take`, `TakeString/Int/Bool/Time/Array/Object`, `AsString`, `Leftover`, `RemoveTemporary`, `FromExtra`, `Set`, `ToMilliseconds` | Helpers for moving values between JSON and columns. `Take*` reads **and removes** a property; `RemoveTemporary` drops `_temporary` keys; `Leftover` returns what remains for the `Extra` column; `FromExtra` starts an object from `Extra` when loading. Times are JavaScript milliseconds since 1970 ⇄ UTC `DateTime`. |
+
+### `wwwroot/` — the web page
+
+| File | What it does |
+|---|---|
+| `index.html` | The prototype's page skeleton: landing site (`#site`), auth (`#auth`), onboarding (`#onb`), app shell (`#app` with sidebar and `#main`), popover, modal, toast, hidden file inputs. Its one script tag loads **`js/bridge.js`** (the bridge then loads `app.js`). |
+| `css/style.css` | **Original prototype**, plus rules at the end: hide the prototype's "any 6 digits will work" note now that codes are real, thin scrollbars in the theme's colours, and code-block styling for agent replies. Sections: buttons/inputs, avatars, landing, auth, onboarding, app shell, chat, composer, popovers, drawer, modal, projects/agents pages, agent editor, responsive. Light/dark theme via `body[data-lg]`. |
+| `js/bridge.js` | **Our glue code** (see below). |
+| `js/app.js` | **Original prototype** with improved AI prompts and reply formatter (`LENGTH`, `agentPrompt`, `moderatorRoute`, debate instructions, `md()`; see [AI.md](AI.md)). The whole UI and the "room engine" (see the section map below). |
+
+#### `js/bridge.js` — functions
+
+| Part | Members | What it does |
+|---|---|---|
+| Constants | `STATE_KEY='legatus.v3'`, `PENDING_KEY='legatus.v3.pending'`, `OWNER_KEY='legatus.v3.owner'`, `VERIFY_KEY='legatus.v3.verify'` (in `sessionStorage`: the email waiting for its code), `writeLocal` (the original `setItem`) | Storage keys. |
+| Helpers | `postJson`, `putState(json)` | `putState` sends `PUT /api/state`, with `keepalive` for saves under ~60 KB (so they finish even while the tab closes). |
+| 1. State | wrapped `Storage.prototype.setItem`, `onAppSaved`, `pushState`, `visibilitychange` listener, `useServerState`, `markSignedOutLocally`, `clearLocal`, `startNewAccount`, `leaveAccount`, `signOut`, `sessionExpired` | Mirrors every `app.js` save to the server (800 ms debounce, one request at a time, 5 s retry, `[Legatus]` console warnings, a one-time "Couldn't save to the server" toast), clears the pending flag only when nothing newer is waiting, detects sign-out (keeps unsaved data if the final save failed), handles 401. |
+| 2. Account | capture-phase `submit` listener on `#aForm` (after sign-up or `not_verified` it saves and signs out any other account first, then opens the code screen; on sign-in to a never-saved account it resets `app.js`'s global `S` to `seedState()` with the account's real name); capture-phase click listeners on `#verifyBtn` (→ `/api/auth/verify`), `#resend` (→ `/api/auth/resend`) and `#gBtn` (→ `/api/auth/google`, or a toast when Google isn't set up); the `account` variable `{name, email}` (after "Reset to the starting demo", `onAppSaved` puts the real name/email back into `S`); click listener on `[data-perm]`; `webview` `message` listener | Checks sign-in, sign-up and the email code with the server before `app.js` runs; in the desktop app turns "Allow" into a real `open-app` message and shows a toast on `open-app-failed`. |
+| 3. AI | `sample(prompt, options)`; `window.legatusRecall(query, lists, k)` (vector recall, `null` on any failure); `VOICE_STYLES`, `voiceFor`, `tts` (`speak`, `stop`, `onState`); `dictation` (`start`, `stop`, `onFinal`, `onState`, `onPartial`); `window.claude.use(name)` | `sample` streams from `/api/ai/complete`; `tts` uses `speechSynthesis`; `dictation` records with `MediaRecorder` and posts to `/api/ai/transcribe`. `use()` returns `null` for anything unavailable so `app.js` hides it or uses demo replies. |
+| Start | `start()` | Fetches `/api/state`, `/api/ai/status` and `/api/auth/options` in parallel, prepares `localStorage`, then appends `<script src="js/app.js">`. When it has loaded: a signed-in account with nothing saved yet (first Google sign-in) starts from the demo data and opens onboarding; `?signin=google` opens the right page; `?signin=google_failed` shows a toast. |
+
+#### `js/app.js` — section map (prototype, ~1,000 lines)
+
+Line numbers are approximate (the file was edited for prompts and vector recall). Search for
+the function name with **Ctrl+F** to jump.
+
+| Lines | Section | What lives there |
+|---|---|---|
+| 1–31 | Helpers & constants | `$`, `$$`, `esc` (HTML escaping), `sleep`, `uid` (random ids), `ic` + `I` (SVG icons), `MARKS` (agent shapes), `COLORS`, `VOICES`, `NAMES` (brand names) |
+| 33–103 | **State** | `KEY='legatus.v3'`, `seedAgents()` (Moderator, Athena, Josh, Andrew, Mira, Zara, Sana), `seedState()` (demo chats c1–c3, projects p1–p2), loading `S` from localStorage, `save()` (250 ms debounce; drops `blob`/`url`), `A(id)`, `MEMMODES`, `memMode(chat)`, `chatById`, `projById`, `cur()` |
+| 105–145 | UI helpers | `avatar`, `stack`, `toast`, `ago`, `fmtT` (12-hour times), `md` (tiny markdown), `mentionHTML`, `setBrand`, `applyTheme`, `toggleTheme`, `openPop/closePop`, `modal/closeModal` |
+| 147–168 | AI capabilities | `SAMPLE`, `TTS`, `DICT` from `window.claude.use(...)`; `demoMode`; `getSample()` (10 s wait), `askText()`, `askJSON()` (extracts `{...}` from text) |
+| 170–198 | Router | `route()` reads `location.hash`: `#home/#how/#pricing/#faq`, `#login/#signup/#verify`, `#welcome`, `#projects`, `#agents`, `#new-agent`, `#project-<id>`, `#agent-<id>`, `#edit-<id>`, `#new`, `#chat-<id>`; `go()`, `newDraft()` |
+| 200–219 | Landing | scroll links, `PRICES` (PKR/USD), live demo animation `startDemo/stopDemo` |
+| 221–272 | Auth | `renderAuth(mode)`: verify screen (6 boxes, any digits), sign-in/sign-up forms, password rules, eye toggle, "Keep me signed in", Forgot password toast, Google button |
+| 274–298 | Onboarding | `PURPOSE` → starting council, `renderOnb()` steps 1–2, Skip |
+| 300–351 | Sidebar | `renderSide()` (Starred/Recents, active chat sub-menu), brand popover, `renderUser()`, user menu (Settings, theme, home, Log out), `chatMenu()` (star, rename, move, delete) |
+| 353–530 | **Chat view** | `renderChatView`, `renderChatHeader`, `startRename`, `emptyHTML` (roster chips + suggestions), `msgHTML` (user/note/sys/agent/verdict/perm), `fileChip`, `renderTranscript` (debate groups), `appendMsg`, `MODES`, `setMode`, `wireComposer` (Enter, mentions, drag-drop), `updateSend`, mention popup `mentionCheck/drawMentions/applyMention`, attachments `TEXTY/readFileObj/addFiles`, `onTranscriptClick` (Reply, Copy, Remember, Listen, Another round, permission buttons, Retry/Demo), `send()`, `titleOf`, `stopRun` |
+| 540–807 | **Room engine** | `setBusy`, `transcriptText`, keyword recall `toks/relevant`, `lineOf`, vector recall `recallInputs`/**`prepareRecall`**/`vecRecall`, **`memoryBlock`** (Smart vs Total recall), `filesBlock`, `TEMPER`, `LENGTH`, **`agentPrompt`**, `parseMeta` (`@@ stance=…`), **`agentTurn`** (one streamed reply or demo reply, errors → sys message), `note`, `sys`, **`moderatorRoute`** / `heuristicRoute`, **`runRoom`** (modes, @mentions, slash commands, desktop intent), **`debate`** (openings, rebuttal rounds, verdict JSON), `moderatorSays`, `runFollowup`, `permission` (desktop card), **`extractMemory`**, **`updateSummary`**, `demoLine`, voices `speakLines/listenRoom`, dictation `setupDictation/updateMic/toggleDictation` |
+| 809–822 | Agent picker | `agentPicker()` (add/remove agents in a chat; Moderator locked) |
+| 824–863 | Drawers | `tokEst`, `openDrawer('memory')` (modes, summary, notes, about you, agent memories), `openDrawer('settings')` (name, mode, rounds, chatty, memory, delete) |
+| 865–917 | Projects | `pageTop`, `renderProjects`, `newProjectModal`, `renderProject` (composer, chats, instructions, default council, memory, knowledge files, delete), `rosterModal` |
+| 919–988 | Agents | `renderAgents`, `renderAgentProfile` (delete, forget memory, new chat with agent), `TPL` (templates), `renderAgentEditor` (name rules, colour, mark, temper, creativity, length, voice preview, model, tools) |
+| 990–1025 | Search & Settings | `openSearch()` (Ctrl+K palette), `openSettings()` (name, theme, memory, default council, product name, live status, reset demo) |
+| 1027–1036 | Keyboard | global shortcuts (see [FEATURES.md](FEATURES.md#keyboard-shortcuts)) |
+| 1038 | Boot | `setBrand(S.brand); applyTheme(); route();` |
+
+---
+
+## `src/Legatus.Desktop/` — the WPF desktop app
+
+| File | Key members | What it does |
+|---|---|---|
+| `Legatus.Desktop.csproj` | — | `WinExe`, `net8.0-windows`, `UseWPF`, `RollForward=Major`. Package `Microsoft.Web.WebView2` 1.0.2792.45. Copies `appsettings.json` next to the `.exe`. |
+| `appsettings.json` | `"ServerUrl"` | Where the server is. Default `http://localhost:5080`. (The copy in `bin\...` is the one actually read; it is refreshed when you build.) |
+| `App.xaml` / `App.xaml.cs` | `class App : Application` | WPF application; `StartupUri="MainWindow.xaml"`. No code. |
+| `MainWindow.xaml` | `WebView2 x:Name="Browser"` | 1280×820 window (min 900×600), cream background, one WebView2 filling it. |
+| `MainWindow.xaml.cs` | `StartBrowserAsync`, `OnPermissionRequested`, `OnWebMessageReceived`, `OnNavigationCompleted`, `IsLegatusPage`, `ReadServerUrl` | Creates WebView2 with data in `%LOCALAPPDATA%\Legatus\WebView2`; shows a message and closes if the WebView2 runtime is missing; allows the **microphone** only for the Legatus page; handles `open-app` messages from `bridge.js`; shows "Can't reach the Legatus server" if navigation fails. Has `using System.IO;` because WPF projects leave it out of the implicit usings. |
+| `DesktopActions.cs` | static `TryOpen(app)`; private `Programs` dictionary | The **allow-list**: `vscode→code.cmd` (started with a hidden console window), `visualstudio→devenv`, `chrome`, `notepad`, `terminal→wt` (Windows Terminal), `ssms`, `explorer`, `folder→explorer`. Starts the program with `UseShellExecute = true` (like Win+R). Returns `false` if unknown or not installed. |

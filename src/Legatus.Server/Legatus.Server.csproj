@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Legatus.Server</RootNamespace>
+    <!-- Built for .NET 8, but also runs on a PC that only has a newer .NET (e.g. 10) installed. -->
+    <RollForward>Major</RollForward>
+    <!-- Lets you keep API keys out of appsettings.json: dotnet user-secrets set "Ai:Claude:ApiKey" "..." -->
+    <UserSecretsId>legatus-server-7d2c1f0e</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="8.0.11" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+
+</Project>

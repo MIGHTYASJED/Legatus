@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legatus — a council of AI agents</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=Inter:wght@400;500;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-lg="light">
+
+<!-- ============ LANDING ============ -->
+<div id="site" class="hidden">
+  <nav class="lnav" id="lnav"><div class="wrap">
+    <a class="wordmark" href="#home"><span class="seal">L</span><span class="bname">Legatus</span></a>
+    <div class="links"><a href="#how" data-scroll="how">How it works</a><a href="#pricing" data-scroll="pricing">Pricing</a><a href="#faq" data-scroll="faq">FAQ</a></div>
+    <div class="right"><button class="thbtn" data-theme-toggle title="Light / dark"><svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button><a class="btn ghost" href="#login">Sign in</a><a class="btn pri" href="#signup">Get started</a></div>
+  </div></nav>
+
+  <header class="hero">
+    <svg class="guil" aria-hidden="true"><defs><pattern id="gp" width="120" height="120" patternUnits="userSpaceOnUse"><g fill="none" stroke="var(--ink)" stroke-opacity=".045" stroke-width="1"><circle cx="60" cy="60" r="58"/><circle cx="60" cy="60" r="46"/><circle cx="60" cy="60" r="34"/><circle cx="0" cy="0" r="58"/><circle cx="120" cy="0" r="58"/><circle cx="0" cy="120" r="58"/><circle cx="120" cy="120" r="58"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#gp)"/></svg>
+    <div class="wrap">
+      <div>
+        <div class="eyebrow">A council of AI agents</div>
+        <h1>Don't ask one AI.<br><em>Convene a council.</em></h1>
+        <p class="hsub"><span class="bname">Legatus</span> gives you a team of AI agents — a strategist, an engineer, a skeptic — who debate your question and hand you one clear verdict. Built for people who work alone but shouldn't think alone.</p>
+        <div class="ctas"><a class="btn pri lg" href="#signup">Get started — it's free</a><button class="btn lg" data-scroll="how">See how it works</button></div>
+        <div class="micro">Free forever plan · No card needed · Windows desktop app</div>
+      </div>
+      <div class="demo" id="demo" aria-label="A short example debate">
+        <div class="q"><span>Should I raise my rate from $15 to $25 an hour?</span></div>
+        <div class="row" data-r="0" style="--ag:var(--a-navy)"><span class="av">A</span><div><div class="n">Athena</div><div class="t"></div></div></div>
+        <div class="row" data-r="1" style="--ag:var(--a-green)"><span class="av">J</span><div><div class="n">Josh</div><div class="t"></div></div></div>
+        <div class="row" data-r="2" style="--ag:var(--a-ox)"><span class="av">A</span><div><div class="n">Andrew<span class="r">↳ pushes back on Athena</span></div><div class="t"></div></div></div>
+        <div class="vd" id="demoV"><div class="k">Verdict</div><div class="h">Raise to $25 for new clients. Keep current clients until March.</div><div class="split"><span></span><span></span><span class="no"></span></div><div class="s">2 agree · Andrew agrees with conditions</div></div>
+      </div>
+    </div>
+  </header>
+
+  <section class="lsec" id="how"><div class="wrap">
+    <div class="eyebrow">How it works</div>
+    <h2>Three minds, one decision, in under a minute.</h2>
+    <div class="steps">
+      <div><div class="num">i.</div><h3>Pick your council</h3><p>Start with Athena, Josh and Andrew, or design your own agents — name, role, temperament, tools.</p></div>
+      <div><div class="num">ii.</div><h3>Ask once</h3><p>Mention one agent, address everyone, or start a debate. They answer in turn and argue with each other, by name.</p></div>
+      <div><div class="num">iii.</div><h3>Get a verdict</h3><p>The Moderator closes every debate with one decision: who agreed, who didn't, and what to do next.</p></div>
+    </div>
+  </div></section>
+
+  <section class="lsec"><div class="wrap">
+    <div class="eyebrow">Why it's different</div>
+    <h2>An assistant agrees with you. A council tells you the truth.</h2>
+    <div class="feats">
+      <div><h4>Real disagreement</h4><p>A built-in skeptic looks for the flaw in every plan, so you hear the objection before your client does.</p></div>
+      <div><h4>Verdicts, not essays</h4><p>Every debate ends in one decision, with the dissent shown. Read it in ten seconds.</p></div>
+      <div><h4>Agents you design</h4><p>Name, role and temperament, from gentle to brutal. Call any of them by name with @.</p></div>
+      <div><h4>Memory that's yours</h4><p>Your agents remember what you've told them across chats. See every note, and delete any of it.</p></div>
+      <div><h4>Hands on your desktop</h4><p>Agents can open apps and files — but only after you allow each action. Everything is logged.</p></div>
+      <div><h4>Never stuck</h4><p>If one AI provider fails, the next one answers: Claude, then Gemini, then Groq.</p></div>
+    </div>
+  </div></section>
+
+  <section class="quote"><div class="wrap"><div class="rule"></div><blockquote>“I used to ask one chatbot the same question five times. Now I ask once and watch three of them argue it out.”</blockquote><cite>— the reason we built it</cite></div></section>
+
+  <section class="lsec" id="pricing"><div class="wrap">
+    <div class="eyebrow">Pricing</div>
+    <h2>Start free. Pay when the council earns it.</h2>
+    <div style="margin-top:26px"><div class="seg" id="curSeg"><button class="on" data-cur="pkr">PKR</button><button data-cur="usd">USD</button></div></div>
+    <div class="pricing">
+      <div class="plan"><div class="pn">Free</div><div class="pr" data-p="0">Rs 0<small> / month</small></div><div class="alt">Forever</div>
+        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>3 agents plus the Moderator</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>50 messages a day</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Debates up to 2 rounds</li></ul><a class="btn" href="#signup">Get started</a></div>
+      <div class="plan hl"><div class="pn">Pro <span class="badge">Most popular</span></div><div class="pr" data-p="1">Rs 2,250<small> / month</small></div><div class="alt">Two months free when billed yearly</div>
+        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Unlimited agents</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>1,000 messages a day</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>5-round debates, file uploads</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Desktop control, with permission</li></ul><a class="btn pri" href="#signup">Start Pro</a></div>
+      <div class="plan"><div class="pn">Ultra</div><div class="pr" data-p="2">Rs 6,750<small> / month</small></div><div class="alt">For teams of agents that work all day</div>
+        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Everything in Pro</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Top-tier models, priority speed</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Shared projects</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Full debate history export</li></ul><a class="btn" href="#signup">Start Ultra</a></div>
+    </div>
+    <div class="payline">Pay with card, JazzCash or Easypaisa. Cancel anytime.</div>
+  </div></section>
+
+  <section class="lsec" id="faq"><div class="wrap">
+    <div class="eyebrow">Questions</div>
+    <h2>Fair questions.</h2>
+    <div class="faq">
+      <details><summary>Isn't this just ChatGPT with names?</summary><p>No. Each agent has its own role, temperament and memory, and they respond to each other — not just to you. The Moderator decides who speaks, stops loops, and turns the argument into a decision.</p></details>
+      <details><summary>Which AI models power it?</summary><p>Claude Haiku first, with Google Gemini and Groq as automatic fallbacks. Each message shows which one answered.</p></details>
+      <details><summary>Can agents control my computer without asking?</summary><p>Never. Every desktop action shows a permission card first — allow once, allow for this chat, or deny — and every action is logged.</p></details>
+      <details><summary>What do my agents remember?</summary><p>Facts you've shared and decisions you've made. You can open Memory in any chat to see every note, and delete anything.</p></details>
+      <details><summary>Can I pay in PKR?</summary><p>Yes — card, JazzCash or Easypaisa, billed in rupees.</p></details>
+      <details><summary>Is there a Mac version?</summary><p>Windows first. A Mac version will follow if enough of you ask.</p></details>
+    </div>
+  </div></section>
+
+  <section class="final"><div class="wrap"><h2>Your next decision deserves a second opinion. And a third.</h2><div style="margin-top:28px"><a class="btn pri lg" href="#signup">Convene your council</a></div></div></section>
+  <footer class="lfoot"><div class="wrap"><span class="wordmark" style="font-size:17px"><span class="bname">Legatus</span></span><a href="#pricing" data-scroll="pricing">Pricing</a><a href="#faq" data-scroll="faq">FAQ</a><a href="#home">Privacy</a><a href="#home">Terms</a><span>Made in Lahore</span><span class="est">Est. 2026</span></div></footer>
+</div>
+
+<!-- ============ AUTH ============ -->
+<div id="auth" class="hidden">
+  <div class="apanel">
+    <svg class="guil" aria-hidden="true" style="opacity:1"><defs><pattern id="gp2" width="140" height="140" patternUnits="userSpaceOnUse"><g fill="none" stroke="#F6F2E9" stroke-opacity=".06" stroke-width="1"><circle cx="70" cy="70" r="68"/><circle cx="70" cy="70" r="52"/><circle cx="70" cy="70" r="36"/><circle cx="0" cy="0" r="68"/><circle cx="140" cy="0" r="68"/><circle cx="0" cy="140" r="68"/><circle cx="140" cy="140" r="68"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#gp2)"/></svg>
+    <a class="wordmark" href="#home" style="position:relative"><span class="seal">L</span><span class="bname">Legatus</span></a>
+    <div class="line">Your council is waiting.</div>
+    <div class="sub2">Athena frames it. Josh builds it. Andrew tells you what's wrong with it. You decide.</div>
+    <div class="rings"><span class="av md">A</span><span class="av md">J</span><span class="av md">A</span></div>
+  </div>
+  <div class="aform"><button class="thbtn auth-th" data-theme-toggle title="Light / dark"><svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button><div class="box" id="authBox"></div></div>
+</div>
+
+<!-- ============ ONBOARDING ============ -->
+<div id="onb" class="hidden"></div>
+
+<!-- ============ APP ============ -->
+<div id="app" class="hidden">
+  <aside class="side">
+    <div class="side-top">
+      <button class="wordmark" id="brandBtn" title="Product name"><span class="seal">L</span><span class="bname">Legatus</span></button>
+      <button class="ibtn" id="searchBtn" title="Search  (Ctrl K)"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+      <button class="ibtn" data-theme-toggle title="Light / dark"><svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button><button class="ibtn" id="collapseBtn" title="Hide sidebar  (Ctrl \)"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+    </div>
+    <div class="nav">
+      <button class="nrow newc" id="newChatBtn" title="New chat  (Ctrl Shift O)"><span class="plus"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New chat</button>
+      <button class="nrow" data-go="agents"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 5"/></svg>Agents</button>
+      <button class="nrow" data-go="projects"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects</button>
+    </div>
+    <div class="side-scroll" id="sideList"></div>
+    <div class="side-foot"><button class="ubtn" id="userBtn"><span class="uav" id="uAv">MA</span><span style="min-width:0;flex:1"><div class="un" id="uName">Muhammad Asjed</div><div class="up" id="uPlan">Free plan</div></span><svg class="i" viewBox="0 0 24 24" style="color:var(--ink-3)"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg></button></div>
+  </aside>
+  <div class="mscrim" id="mscrim"></div>
+  <main class="main" id="main"></main>
+</div>
+
+<div class="pop" id="pop"></div>
+<div class="scrim" id="scrim"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileIn" multiple hidden>
+<input type="file" id="kfIn" multiple hidden>
+<script src="js/bridge.js"></script>
+</body>
+</html>
