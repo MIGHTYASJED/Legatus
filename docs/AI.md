@@ -64,9 +64,10 @@ the same. Claude and Gemini each have their own format.
 
 ### Fallback rules (`AiGateway.StreamAsync`)
 
-1. Providers without an API key are skipped.
-2. If a provider fails **before any text arrived** (wrong key, 429 rate limit, 503
-   overloaded, timeout), the next one is tried.
+1. Providers without an API key are skipped. Admin-saved keys are tried before the
+   app-settings key, with the starting key rotated across requests.
+2. If a key fails **before any text arrived** (wrong key, 429 rate limit, 503
+   overloaded, timeout), the provider's remaining keys are tried before the next provider.
 3. If a provider fails **after** some text was already shown, it stops there. Another
    company can't continue someone else's sentence.
 4. Pressing **Stop** in the app cancels the request. That is not logged as a failure.
@@ -74,6 +75,11 @@ the same. Claude and Gemini each have their own format.
    "X couldn't answer: ..." with a **Retry** button.
 6. Each request waits at most **2 minutes** for the provider to start answering
    (`client.Timeout` in `AiProviderBase`).
+
+Provider keys are added one at a time in the Admin → AI keys panel. A key cannot contain
+whitespace or commas. Duplicate keys are ignored by SHA-256 fingerprint; admins can
+remove one key or clear all saved keys for a provider. Gemini embedding calls use the
+same key list and retry another key after a provider error.
 
 ### Order
 
@@ -257,8 +263,10 @@ memory that matters for the question**. It does that in two ways:
 
 ### 5.1 Vector recall (meaning search): the normal path
 
-The **vector database is SQL Server 2025 itself**: it has a native `VECTOR` data type and a
-`VECTOR_DISTANCE` function, so no separate vector product is needed.
+The vector cache uses the existing SQL Server database; no separate vector product is
+needed. SQL Server 2025+ stores embeddings in its native `VECTOR` type and ranks them with
+`VECTOR_DISTANCE`. SQL Server 2016–2022 stores embeddings as JSON and the application
+computes cosine distance.
 
 1. `agentTurn` calls **`prepareRecall(c, a)`** (`app.js`) just before building the prompt.
    It collects three candidate lists: older chat messages (`older`), "About you" facts
@@ -266,15 +274,18 @@ The **vector database is SQL Server 2025 itself**: it has a native `VECTOR` data
 2. `bridge.js` → **`window.legatusRecall(query, lists, 4)`** → `POST /api/memory/rank`
    (gives up after **6 seconds**, or at once when you press **Stop**).
 3. `AiEndpoints.RankMemoryAsync` → **`EmbeddingService.RankAsync`** (`Ai/EmbeddingService.cs`):
-   - each text is hashed (SHA-256). Texts not yet in **`dbo.MemoryEmbeddings`** are sent
+   - each text is hashed (SHA-256). Texts not yet in the version-specific vector cache
+     (`dbo.MemoryEmbeddings` on SQL Server 2025+, `dbo.MemoryEmbeddingsJson` on SQL Server
+     2016–2022) are sent
      to Google's embedding model **`gemini-embedding-001`** (setting `Ai:EmbeddingModel`,
      uses the **Gemini key**), up to 100 per request, task type `RETRIEVAL_DOCUMENT`, and
      the **768-number vector** is stored under the hash. Each text is embedded **once**;
      later calls reuse the stored vector;
    - the question is embedded too (task type `RETRIEVAL_QUERY`);
-   - **SQL Server ranks them**:
-     `VECTOR_DISTANCE('cosine', Embedding, CAST(@Query AS VECTOR(768)))`.
-     Smaller distance = closer meaning;
+   - **SQL Server 2025+ ranks them** with
+     `VECTOR_DISTANCE('cosine', Embedding, CAST(@Query AS VECTOR(768)))`; on SQL Server
+     2016–2022, the application ranks cached JSON vectors with cosine distance. Smaller
+     distance = closer meaning;
    - the 4 closest of each list are returned (as positions), back in time order.
 4. `memoryBlock` uses those notes instead of the keyword picks. The memory drawer label
    says "memory found by meaning".
@@ -298,8 +309,7 @@ If vector recall can't be used, nothing breaks. `legatusRecall` returns `null` a
 `memoryBlock` uses keyword recall instead. That happens when:
 - there is no Gemini key (`/api/ai/status` → `"memory": false`);
 - Google's embedding API fails or is slow (more than 6 s);
-- the database has no `MemoryEmbeddings` table (SQL Server older than 2025, or script 05
-  not run);
+- script 05 has not created the appropriate vector-cache table for the SQL Server version;
 - the question is empty, or the user is in Total recall (nothing needs picking).
 
 **Keyword recall** (`toks` + `relevant` in `app.js`): split text into lowercase words, drop
@@ -371,7 +381,7 @@ Common `ErrorText` values and fixes are in
 | Change how the Moderator routes | `moderatorRoute` in `app.js` |
 | Change the verdict format | `debate` in `app.js` |
 | Switch vector recall off | Set `"EmbeddingModel": ""` in `appsettings.json` (keyword recall only) |
-| Use another embedding model | `"EmbeddingModel"`; it must give 768 numbers, or change `Dimensions` in `EmbeddingService.cs` **and** `VECTOR(768)` in script 05, then empty `dbo.MemoryEmbeddings` |
+| Use another embedding model | `"EmbeddingModel"`; it must give 768 numbers, or change `Dimensions` in `EmbeddingService.cs` **and** the vector dimensions expected by script 05, then empty the appropriate `MemoryEmbeddings` cache table |
 | Add a new AI company | New class `XProvider : AiProviderBase` (copy `OpenRouterProvider.cs`), add an options property in `AiOptions.cs`, register it in `Program.cs` (`AddSingleton<IAiProvider, XProvider>()`), add its section and name to `appsettings.json` |
 
 `app.js` and `style.css` are static files. The server serves them as they are, so after

@@ -1,6 +1,6 @@
 # The database
 
-Database name: **`Legatus`** (SQL Server). Created by five scripts in `database/`:
+Database name: **`Legatus`** (SQL Server). Created and updated by nine scripts in `database/`:
 
 | Script | Creates |
 |---|---|
@@ -8,11 +8,22 @@ Database name: **`Legatus`** (SQL Server). Created by five scripts in `database/
 | `02_tables.sql` | 17 tables, keys, constraints, 2 indexes |
 | `03_triggers_procedures_views.sql` | 1 trigger, 2 stored procedures, 2 views |
 | `04_email_codes_and_faster_saves.sql` | `Users.EmailVerifiedAt`, table `EmailCodes`, procedure `usp_SaveEmailCode`, a `RowHash` column on `Agents`, `Projects`, `Chats`, `Messages`, and indexes on the foreign keys `ChatAgents.AgentId`, `ProjectRoster.AgentId`, `UserDefaultRoster.AgentId`, `Chats.ProjectId`. Safe to run again; it only adds what is missing, so it also upgrades an older database. |
+| `05_vector_memory.sql` | `MemoryEmbeddingsJson` on SQL Server 2016–2022, or native `MemoryEmbeddings` on SQL Server 2025+. SQL Server versions older than 2016 skip vector caching. |
+| `06_admin_controls.sql` | `Users.IsSuspended`, tables `UserDailyUsage`, `ProviderApiKeys`, `AdminAuditLog`, and procedure `usp_TryConsumeDailyUsage`. Safe to run again. |
+| `07_manual_billing.sql` | `BillingRequests` for paid-plan requests and screenshot evidence, with one pending request per user. Safe to run again. |
+| `08_password_reset.sql` | `PasswordResetCodes` for hashed, expiring password-reset codes. Safe to run again. |
+| `09_multi_provider_keys.sql` | `ProviderApiKeyEntries` for encrypted, appendable provider keys. It preserves any legacy `ProviderApiKeys` row and is safe to run again. |
 
-In total: **19 tables, 1 trigger, 3 stored procedures, 2 views** (the 19th,
-`MemoryEmbeddings`, comes from script 05 and needs SQL Server 2025).
+In total: **25 tables, 1 trigger, 4 stored procedures, 2 views** on SQL Server 2016+
+(23 tables on older versions without vector caching).
 
-Scripts 02, 03 and 04 start with `SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;`. A filtered
+Run `09_multi_provider_keys.sql` after `06_admin_controls.sql`. Legacy protected keys are
+copied without decrypting them in SQL Server; on server startup the key vault decrypts
+each migrated value and replaces its temporary fingerprint with the SHA-256 fingerprint
+of the raw key. Undecryptable legacy entries are skipped at runtime rather than stopping
+the server.
+
+Scripts 02, 03, 04, 07 and 08 start with `SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;`. A filtered
 index can only be created (and used by INSERT/UPDATE) with these settings on, and
 triggers/procedures remember the settings they were created with. SSMS has them on by
 default; `sqlcmd` turns `QUOTED_IDENTIFIER` off unless you pass `-I`.
@@ -24,9 +35,10 @@ JSON column so the app can grow without a schema change every time.
 
 **What kind of database is this?** Microsoft SQL Server, a **relational** database:
 tables, rows, primary keys, foreign keys, one trigger, stored procedures and views,
-queried with T-SQL. It is **also our vector database**: SQL Server 2025 has a native
-`VECTOR` type and `VECTOR_DISTANCE`, which we use for memory recall by meaning (table
-`MemoryEmbeddings`, below). There is **no** NoSQL store, **no** graph database ("nodes and
+queried with T-SQL. It is **also our vector store**: SQL Server 2025+ has a native
+`VECTOR` type and `VECTOR_DISTANCE`; SQL Server 2016–2022 stores vectors as JSON and the
+app ranks them in C#. Both support memory recall by meaning (tables below). There is **no**
+NoSQL store, **no** graph database ("nodes and
 edges") and no separate vector product. The agents' memory itself is plain text in
 normal tables (`AboutUserFacts`, `AgentMemory`, `ChatMemory`, `Chats.Summary`). See
 [AI.md §5](AI.md#5-memory-vector-recall-with-keyword-recall-as-the-fallback).
@@ -34,9 +46,8 @@ The server talks to SQL Server through `Microsoft.Data.SqlClient` with parameter
 commands, with no ORM (no Entity Framework). All of it goes through `Data/Database.cs`.
 
 **Where the data lives on disk:** SQL Server keeps the database in two files (`Legatus.mdf`
-for data and `Legatus_log.ldf` for the transaction log) in its data folder. On our dev PC
-(SQL Server 2025 Developer, default instance) that is
-`E:\SQL Server\MSSQL17.MSSQLSERVER\MSSQL\DATA\`. On another PC, find it with
+for data and `Legatus_log.ldf` for the transaction log) in its data folder. The dev PC uses
+a local default SQL Server instance. Find the exact file locations on any PC with
 `SELECT physical_name FROM sys.master_files WHERE database_id = DB_ID('Legatus');`. You never
 open those files directly; use SSMS. To back up: SSMS → right-click **Legatus** → **Tasks
 → Back Up…**.
@@ -129,7 +140,8 @@ In words:
 | `Email` | NVARCHAR(256) | NOT NULL, **UNIQUE** (`UQ_Users_Email`) | Always saved trimmed and lower-case. |
 | `FullName` | NVARCHAR(400) | NOT NULL | Display name. Can be changed in Settings. |
 | `PasswordHash` | NVARCHAR(200) | NOT NULL | `pbkdf2$100000$<salt>$<hash>`. Never the password itself. Accounts made with Google store `google`, which no password matches. |
-| `PlanName` | NVARCHAR(20) | NOT NULL, default `'Free'` | Shown under your name. No payments yet. |
+| `PlanName` | NVARCHAR(20) | NOT NULL, default `'Free'` | Shown under your name; approved payment requests set Pro or Ultra. |
+| `IsSuspended` | BIT | NOT NULL, default 0 (script 06) | Suspended accounts cannot sign in or use the API. |
 | `CreatedAt` | DATETIME2(0) | default `SYSUTCDATETIME()` | Sign-up time (UTC). |
 | `LastLoginAt` | DATETIME2(0) | NULL | Last successful sign-in (UTC). |
 | `EmailVerifiedAt` | DATETIME2(0) | NULL (added by script 04) | When the 6-digit code was typed (or Google sign-in). **NULL = not verified**: the account can't sign in yet. |
@@ -379,12 +391,88 @@ Images are **not stored** — only their name and kind.
 Index `IX_AiCalls_User_CalledAt (UserId, CalledAt)` makes "this user's recent calls" fast.
 A fallback shows up as two rows: a failed Claude row, then a successful Gemini row.
 Mic transcriptions are **not** logged here, and neither are calls you stopped with the Stop button.
+The daily plan counter is separate: one `/api/ai/complete` request consumes one daily allowance,
+independent of how many provider fallbacks are attempted.
+
+### Admin controls (script 06)
+
+#### `dbo.UserDailyUsage` — per-user daily AI reply requests
+
+| Column | Type | Rules | Meaning |
+|---|---|---|---|
+| `UserId` | INT | PK part, FK → Users, CASCADE | Account |
+| `UsageDate` | DATE | PK part | UTC calendar date |
+| `RequestCount` | INT | NOT NULL, default 0, CHECK >= 0 | Accepted chat AI requests that day |
+
+`usp_TryConsumeDailyUsage` locks and increments this row atomically, enforcing the configured
+limit even if several requests arrive concurrently. Ultra uses limit 0 to mean unlimited; the
+existing per-minute rate limit still applies.
+
+#### `dbo.ProviderApiKeys` — encrypted administrator-managed provider keys
+
+| Column | Type | Rules | Meaning |
+|---|---|---|---|
+| `ProviderName` | NVARCHAR(30) | PK | Claude, Gemini, Groq or OpenRouter |
+| `ProtectedValue` | NVARCHAR(MAX) | NOT NULL | ASP.NET Core Data Protection ciphertext; never returned by the API |
+| `UpdatedAt` | DATETIME2(0) | UTC, default current time | Last change |
+
+The Data Protection key ring must persist with the server; losing it makes these ciphertexts
+undecryptable.
+
+#### `dbo.AdminAuditLog` — administrator changes
+
+| Column | Type | Rules | Meaning |
+|---|---|---|---|
+| `AuditId` | BIGINT IDENTITY | PK | |
+| `ActorUserId` | INT | FK → Users | Admin who made the change |
+| `TargetUserId` | INT | nullable FK → Users, SET NULL on delete | Affected account, if any |
+| `Action` | NVARCHAR(60) | NOT NULL | Plan, suspension or provider-key operation |
+| `Details` | NVARCHAR(300) | NULL | Non-secret change summary; API keys are never logged |
+| `CreatedAt` | DATETIME2(0) | UTC, default current time | |
+
+#### `dbo.BillingRequests` — manual paid-plan review queue
+
+| Column | Type | Rules | Meaning |
+|---|---|---|---|
+| `BillingRequestId` | BIGINT IDENTITY | PK | |
+| `UserId` | INT | FK → Users, CASCADE | Request owner |
+| `PlanName` | NVARCHAR(20) | CHECK: Pro or Ultra | Requested plan |
+| `TransactionReference` | NVARCHAR(100) | NULL | Optional bank transaction reference |
+| `Evidence` | VARBINARY(MAX) | NOT NULL | PNG, JPEG or WebP screenshot (API max 5 MB) |
+| `EvidenceContentType` | VARCHAR(30) | CHECK: image/jpeg, image/png or image/webp | Detected image format |
+| `Status` | NVARCHAR(20) | Pending, Approved or Rejected | Review state |
+| `AdminUserId` | INT | nullable FK → Users, SET NULL on delete | Reviewing admin |
+| `AdminNote` | NVARCHAR(300) | NULL | Optional reason returned to the user |
+| `CreatedAt`, `ReviewedAt` | DATETIME2(0) | UTC | Submission and review times |
+
+The filtered unique index `UX_BillingRequests_OnePendingPerUser` prevents duplicate pending
+requests. Approval, plan activation and the admin audit entry happen in one SQL transaction.
 
 ---
 
 ### Vector memory (script 05)
 
-#### `MemoryEmbeddings`: a cache of embeddings for meaning search
+#### Vector cache: embeddings for meaning search
+
+SQL Server 2016–2022 uses `MemoryEmbeddingsJson`; SQL Server 2025+ uses
+`MemoryEmbeddings`. Both tables cache each text's embedding by its model and SHA-256 hash;
+the memory text itself is stored in the regular memory tables, not in this cache.
+
+##### `MemoryEmbeddingsJson` (SQL Server 2016–2022)
+
+| Column | Type | Keys | Meaning |
+|---|---|---|---|
+| `Model` | NVARCHAR(100) | PK part 1 | Embedding model that made the vector |
+| `TextHash` | BINARY(32) | PK part 2 | SHA-256 of the memory text |
+| `EmbeddingJson` | NVARCHAR(MAX) | JSON check | The 768 numbers Google returned for that text |
+| `CreatedAt` | DATETIME2(0) | default `SYSUTCDATETIME()` | When it was first embedded |
+
+- The application loads cached vectors and computes cosine distance in C#.
+- Script 05 creates this table for SQL Server 2016–2022 and raises database compatibility
+  to 130 if needed for `OPENJSON`. It is safe to empty; vectors are regenerated on later
+  recall.
+
+##### `MemoryEmbeddings` (SQL Server 2025+)
 
 | Column | Type | Keys | Meaning |
 |---|---|---|---|
@@ -396,9 +484,9 @@ Mic transcriptions are **not** logged here, and neither are calls you stopped wi
 - No foreign key: it is a **shared cache** keyed by the text's hash, not owned by a user.
   The same note never needs to be embedded twice. Deleting a user leaves vectors behind,
   but they hold no readable text and are only found again by the same text.
-- Script 05 only creates it on SQL Server 2025+ (`ProductMajorVersion >= 17`) and raises the
-  database's compatibility level to 170 if needed. On older servers it prints a message
-  and the app uses keyword recall.
+- Script 05 creates it on SQL Server 2025+ (`ProductMajorVersion >= 17`) and raises the
+  database's compatibility level to 170 if needed. The native table is used only on that
+  SQL Server version and later.
 - Used by `EmbeddingService` (`Ai/EmbeddingService.cs`):
   ```sql
   SELECT CONVERT(CHAR(64), TextHash, 2),
@@ -516,6 +604,11 @@ the code row is deleted again.
 Checking a code (`EmailVerification.CheckCodeAsync`) first counts the try in one statement,
 `UPDATE EmailCodes SET Attempts = Attempts + 1 OUTPUT INSERTED.CodeHash WHERE ... Attempts < 5`,
 and only then compares the hash, so parallel guesses can't get more than 5 tries.
+
+### `usp_TryConsumeDailyUsage (@UserId, @DailyLimit)` — script 06
+
+Atomically consumes one AI request for the current UTC day. Returns `Allowed = 0` when the
+daily limit is already reached. `@DailyLimit = 0` means unlimited while still recording usage.
 
 ---
 

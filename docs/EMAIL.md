@@ -10,20 +10,28 @@ needs a mail account to send from.
 | 6-digit code made with a secure random generator (`RandomNumberGenerator`) | Done |
 | Code stored only as a PBKDF2 hash in `EmailCodes` (never as plain text) | Done |
 | Expires after **10 minutes**, max **5 wrong tries**, "Resend" once per **30 s** | Done |
+| Password reset uses a separate hashed code, with the same expiry, attempt, and resend limits | Done |
 | Account can't be used until verified (`Users.EmailVerifiedAt`) | Done |
 | Sign-in to an unverified account sends a new code and opens the code screen | Done |
 | Sending through SMTP (Gmail or any provider) | Done in code, **needs your Gmail settings** |
 | Development without SMTP: code printed in the server log | Done |
 | Production without SMTP: sign-up refuses with "We couldn't send the email" | Done (by design) |
 
-A code is asked for **once**, at sign-up (or at the first sign-in of an account that
-was never verified). Normal sign-ins after that only need email + password. A code on
-every sign-in (two-factor) is **not** built.
+A verification code is asked for at sign-up (or at the first sign-in of an account that
+was never verified). A separate reset code is sent only after someone requests a password
+reset. Normal sign-ins after verification only need email + password. A code on every
+sign-in (two-factor) is **not** built.
 
 The code lives in:
 `Auth/EmailSender.cs` (sends), `Auth/EmailVerification.cs` (makes/checks codes),
-`Auth/AuthEndpoints.cs` (`/signup`, `/login`, `/verify`, `/resend`),
-`database/04_email_codes_and_faster_saves.sql` (`EmailCodes`, `usp_SaveEmailCode`).
+`Auth/AuthEndpoints.cs` (`/signup`, `/login`, `/verify`, `/resend`, and password reset),
+`database/04_email_codes_and_faster_saves.sql` (`EmailCodes`),
+and `database/08_password_reset.sql` (`PasswordResetCodes`).
+
+Before using password reset on an existing database, run `database\08_password_reset.sql`.
+The request endpoint always gives the same response whether an account exists or not; the
+password reset page also uses the configured SMTP service, and send failures are recorded
+in the server log without revealing registered addresses.
 
 ---
 

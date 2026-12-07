@@ -19,7 +19,7 @@ The desktop app does **not** start the server for you. The server must be runnin
 
 | Tool | Link | What to pick |
 |---|---|---|
-| .NET SDK 8 or newer | https://dotnet.microsoft.com/download | Windows x64 installer. SDK 8, 9 or 10 all work: the projects target .NET 8 and `<RollForward>Major</RollForward>` lets them run on the newest runtime you have |
+| .NET 10 SDK | https://dotnet.microsoft.com/download | Windows x64 installer. The server and desktop projects target .NET 10. |
 | SQL Server | https://www.microsoft.com/sql-server/sql-server-downloads | **Express** (small) or **Developer** (full). Both free. "Basic" install is fine |
 | SSMS | https://learn.microsoft.com/sql/ssms/download-sql-server-management-studio-ssms | Latest version |
 | Visual Studio 2022 *(option A)* | https://visualstudio.microsoft.com/vs/ | Community edition. Tick the workloads **ASP.NET and web development** and **.NET desktop development** |
@@ -29,7 +29,7 @@ The desktop app does **not** start the server for you. The server must be runnin
 Check .NET in a new terminal (PowerShell or Command Prompt):
 
 ```powershell
-dotnet --version        # must print 8.something or higher (e.g. 10.0.x)
+dotnet --version        # must print 10.x
 dotnet --list-sdks
 ```
 
@@ -49,14 +49,23 @@ dotnet --list-sdks
    Authentication: **Windows Authentication**. Tick **Trust server certificate** if shown. Click **Connect**.
 2. **File → Open → File…** and open `database\01_create_database.sql`. Press **F5** (Execute).
 3. Do the same for `database\02_tables.sql`, then `database\03_triggers_procedures_views.sql`,
-   then `database\04_email_codes_and_faster_saves.sql`, then `database\05_vector_memory.sql`.
-   **The order matters.** 02 needs the database from 01; 03, 04 and 05 need the tables from 02.
-   05 adds vector memory and needs **SQL Server 2025**; on an older version it only prints a
-   message and the app uses keyword recall.
+   then `database\04_email_codes_and_faster_saves.sql`, `database\05_vector_memory.sql`,
+   `database\06_admin_controls.sql`, `database\07_manual_billing.sql`, and
+   `database\08_password_reset.sql`.
+   **The order matters.** 02 needs the database from 01; 03 through 07 follow the tables from 02.
+   05 adds JSON-backed vector memory on SQL Server 2016–2022, or native vector memory on
+   SQL Server 2025+. Versions older than SQL Server 2016 use keyword recall. 06 adds the
+   admin, encrypted provider-key and daily-usage tables; 07 adds the manual billing review
+   queue; 08 adds password-reset codes.
 4. Check: in Object Explorer, right-click **Databases → Refresh**. Open **Legatus → Tables**.
-   You should see 19 tables (18 if your SQL Server is older than 2025) (`dbo.Users`, `dbo.Agents`, `dbo.Chats`, `dbo.EmailCodes`, …).
+   You should see the 23 relational tables plus one vector-cache table on SQL Server 2016+
+   (`MemoryEmbeddingsJson` on SQL Server 2016–2022 or `MemoryEmbeddings` on 2025+), including
+   `dbo.Users`, `dbo.Agents`, `dbo.Chats`, `dbo.EmailCodes`, `dbo.PasswordResetCodes`, `dbo.UserDailyUsage`,
+   `dbo.ProviderApiKeys`, `dbo.AdminAuditLog`, …).
 
-> **Upgrading an older database?** Run `04_email_codes_and_faster_saves.sql` and `05_vector_memory.sql`.
+> **Upgrading an older database?** Run `04_email_codes_and_faster_saves.sql`,
+> `05_vector_memory.sql`, `06_admin_controls.sql`, `07_manual_billing.sql`, and
+> `08_password_reset.sql`.
 > It adds what is missing and keeps all data. Existing accounts count as already verified.
 
 Prefer the command line? `sqlcmd` works too (run from the repo folder):
@@ -67,6 +76,9 @@ sqlcmd -S localhost -E -C -I -i database\02_tables.sql
 sqlcmd -S localhost -E -C -I -i database\03_triggers_procedures_views.sql
 sqlcmd -S localhost -E -C -I -i database\04_email_codes_and_faster_saves.sql
 sqlcmd -S localhost -E -C -I -i database\05_vector_memory.sql
+sqlcmd -S localhost -E -C -I -i database\06_admin_controls.sql
+sqlcmd -S localhost -E -C -I -i database\07_manual_billing.sql
+sqlcmd -S localhost -E -C -I -i database\08_password_reset.sql
 ```
 
 (`-E` = Windows login, `-C` = trust the server certificate, `-I` = `QUOTED_IDENTIFIER ON`,
@@ -74,7 +86,38 @@ which the filtered index needs — the scripts also set it themselves. Use
 `-S localhost\SQLEXPRESS` for Express.)
 
 > Running `02_tables.sql` a second time fails with "There is already an object named 'Users'".
-> That is expected: it creates tables and does not drop them. `01`, `03` and `04` are safe to run again.
+> That is expected: it creates tables and does not drop them. `01`, `03`, `04`, `05`, `06`,
+> `07`, and `08` are safe to run again.
+
+### Admin dashboard
+
+The admin account is the email configured as `Admin:Email` in
+`src\Legatus.Server\appsettings.json` (currently `legatusai.app@gmail.com`). Sign in to that
+verified account, then open **Admin** in the sidebar. The server checks this allow-list on every
+admin API request; hiding the link is not the security control.
+
+The dashboard can search users, assign **Free / Pro / Ultra**, review manual payment screenshots
+in **Payments**, suspend/reactivate accounts, review AI calls, and manage shared provider keys.
+Approved payment requests activate the requested plan; rejected requests leave the plan unchanged.
+Daily AI reply-request limits are **25 / 1,000 /
+unlimited**; each `/api/ai/complete` request counts once, including a request that later fails.
+Free allows 3 council agents and 2 debate rounds; Pro/Ultra allow up to 5 rounds. The existing
+per-minute rate limit still applies to every plan. Manual billing details come from
+`Billing:BankAccountNumber`; keep them out of checked-in `appsettings.json`. For development,
+set them with `dotnet user-secrets set "Billing:BankAccountNumber" "your-account-details"`
+from the server project folder. In production, set `Billing__BankAccountNumber` in the
+deployment's secret/environment-variable store. A user can submit one pending payment request
+at a time from **Plan & billing** in the account menu.
+
+If an account was first created with Google, it has no password for manual sign-in yet.
+After Google sign-in, Legatus immediately opens **Set a password**. Choose one there (no
+current password is needed); the same account can then use either sign-in method. Accounts
+that already have a password won't see this prompt.
+
+Provider keys entered in Admin are encrypted with ASP.NET Core Data Protection before being
+stored in SQL Server. Keep the Data Protection key ring with the server: on Windows it is under
+the server user's local profile. If moving or hosting the server, configure a persistent,
+protected key ring or the saved provider keys cannot be decrypted.
 
 ### Rebuilding the database from scratch
 
@@ -91,7 +134,7 @@ BEGIN
 END
 ```
 
-Then run `01`, `02`, `03`, `04`, `05` again in order and start the server. Everyone must **sign up
+Then run `01`, `02`, `03`, `04`, `05`, `06` again in order and start the server. Everyone must **sign up
 again**: old sign-in cookies are rejected automatically, so people just see the sign-in
 page. More detail: [TROUBLESHOOTING.md → Reset the whole database](TROUBLESHOOTING.md#reset-the-whole-database).
 
@@ -272,8 +315,10 @@ for example `dotnet user-secrets set "Ai:Claude:Model" "..."`):
 (How the AI side works in depth: [AI.md](AI.md). Running in Production mode:
 [PRODUCTION.md](PRODUCTION.md).)
 
-Both are optional while you develop. Put the values in user secrets (like the AI keys) or in
-`appsettings.json`.
+Both are optional while you develop. For local development, store credentials in .NET user
+secrets. For a deployed app, use the hosting provider's secret settings or environment
+variables. Do not put SMTP passwords or OAuth client secrets in `appsettings.json` or commit
+them to Git.
 
 ### Email codes (SMTP)
 
@@ -287,7 +332,8 @@ To really send emails with Gmail:
    https://myaccount.google.com/apppasswords (16 letters).
 2. Save the settings (from `src\Legatus.Server`):
    ```powershell
-   dotnet user-secrets set "Email:UserName" "yourname@gmail.com"
+   dotnet user-secrets
+    set "Email:UserName" "yourname@gmail.com"
    dotnet user-secrets set "Email:Password" "your16letterapppassword"
    dotnet user-secrets set "Email:From" "Legatus <yourname@gmail.com>"
    ```

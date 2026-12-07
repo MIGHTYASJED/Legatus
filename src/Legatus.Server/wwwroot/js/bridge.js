@@ -34,6 +34,7 @@
   const writeLocal = Storage.prototype.setItem;   // the browser's own setItem, before we wrap it
   let signedIn = false;
   let account = null;            // { name, email } of the signed-in account
+  let accountInfo = null;
   let lastSavedSigned = false;   // app.js's "signed" flag in its previous save (to notice sign-out)
   let aiStatus = { chat: false, transcribe: false, memory: false };
   let authOptions = { google: false };
@@ -141,6 +142,11 @@
   // changes from the same account (then the local copy wins and is sent up).
   function useServerState(serverJson) {
     const serverState = JSON.parse(serverJson);
+    if (accountInfo) Object.assign(serverState.user, {
+      plan: accountInfo.plan,
+      isAdmin: accountInfo.isAdmin,
+      usage: accountInfo.usage
+    });
     account = { name: serverState.user.name, email: serverState.user.email };
     const sameOwner = localStorage.getItem(OWNER_KEY) === serverState.user.email;
     writeLocal.call(localStorage, OWNER_KEY, serverState.user.email);
@@ -182,6 +188,9 @@
     S = seedState();
     S.user.name = user.name;
     S.user.email = user.email;
+    S.user.plan = user.plan || 'Free';
+    S.user.isAdmin = user.isAdmin === true;
+    S.user.usage = user.usage || null;
     lastSavedSigned = false;   // so the save that marks it signed in isn't mistaken for a sign-out
   }
 
@@ -305,6 +314,103 @@
     }
   }, true);
 
+  document.addEventListener('submit', async event => {
+    const form = event.target;
+    if (form.id !== 'passwordResetRequestForm' && form.id !== 'passwordResetForm') return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const requestOnly = form.id === 'passwordResetRequestForm';
+    const email = byId('resetEmail').value.trim();
+    const error = byId(requestOnly ? 'resetRequestErr' : 'resetPasswordErr');
+    const button = byId(requestOnly ? 'requestResetButton' : 'confirmResetButton');
+    error.classList.add('hidden');
+
+    if (!EMAIL.test(email)) {
+      error.textContent = 'Enter a valid email address.';
+      error.classList.remove('hidden');
+      return;
+    }
+
+    if (!requestOnly) {
+      const code = byId('resetCode').value.trim();
+      const password = byId('resetPassword').value;
+      if (!/^\d{6}$/.test(code)) {
+        error.textContent = 'Enter the 6-digit code from your email.';
+        error.classList.remove('hidden');
+        return;
+      }
+      if (password.length < 8 || !/\d/.test(password)) {
+        error.textContent = 'Use at least 8 characters and include a number.';
+        error.classList.remove('hidden');
+        return;
+      }
+      if (password !== byId('resetPasswordConfirm').value) {
+        error.textContent = 'The passwords do not match.';
+        error.classList.remove('hidden');
+        return;
+      }
+    }
+
+    button.disabled = true;
+    const originalLabel = button.textContent;
+    button.textContent = requestOnly ? 'Sending…' : 'Resetting…';
+    try {
+      const res = requestOnly
+        ? await postJson('/api/auth/password-reset/request', { email })
+        : await postJson('/api/auth/password-reset/confirm', {
+          email,
+          code: byId('resetCode').value.trim(),
+          newPassword: byId('resetPassword').value
+        });
+      const body = await res.json().catch(() => ({}));
+
+      if (res.status === 429) {
+        error.textContent = 'Too many attempts. Wait a minute and try again.';
+      } else if (!res.ok) {
+        error.textContent = body.message || 'Something went wrong. Try again.';
+      } else if (requestOnly) {
+        sessionStorage.setItem('legatus.password-reset.email', email.toLowerCase());
+        location.hash = 'reset';
+        return;
+      } else {
+        sessionStorage.removeItem('legatus.password-reset.email');
+        S.user.email = email.toLowerCase();
+        location.hash = 'login';
+        showToast('Password reset. Sign in with your new password.');
+        return;
+      }
+    } catch (e) {
+      error.textContent = 'Can’t reach the Legatus server. Is it running?';
+    }
+
+    error.classList.remove('hidden');
+    button.disabled = false;
+    button.textContent = originalLabel;
+  }, true);
+
+  document.addEventListener('click', async event => {
+    const link = event.target.closest('#resendPasswordReset');
+    if (!link) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    try {
+      const res = await postJson('/api/auth/password-reset/request', {
+        email: byId('resetEmail').value.trim()
+      });
+      const body = await res.json().catch(() => ({}));
+      showToast(res.status === 429
+        ? 'Too many attempts. Wait a minute and try again.'
+        : res.ok
+          ? 'If an account exists for that email, a new code was sent.'
+          : body.message || 'Couldn’t send a new code. Try again.');
+    } catch (e) {
+      showToast('Can’t reach the Legatus server. Is it running?');
+    }
+  }, true);
+
   // The code screen: the server checks the 6 digits. Only a correct code lets app.js carry on.
   document.addEventListener('click', async event => {
     const button = event.target.closest('#verifyBtn');
@@ -396,8 +502,8 @@
         sessionExpired();
         throw Object.assign(new Error('Your session ended. Sign in again'), { code: 'signed_out' });
       }
-      // 'rate_limited' makes app.js show "Too many requests right now" with a Retry button.
-      const code = res.status === 429 ? 'rate_limited' : body.code || 'ai_error';
+      // The server distinguishes per-minute rate limits from daily plan limits.
+      const code = body.code || (res.status === 429 ? 'rate_limited' : 'ai_error');
       throw Object.assign(new Error(body.message || 'The AI service failed'), { code });
     }
 
@@ -545,17 +651,22 @@
   async function start() {
     let newAccount = null;   // { name, email } when signed in but nothing is saved yet (first Google sign-in)
     try {
-      const [stateRes, statusRes, optionsRes] =
-        await Promise.all([fetch('/api/state'), fetch('/api/ai/status'), fetch('/api/auth/options')]);
+      const [stateRes, statusRes, optionsRes, meRes] =
+        await Promise.all([
+          fetch('/api/state'),
+          fetch('/api/ai/status'),
+          fetch('/api/auth/options'),
+          fetch('/api/auth/me')
+        ]);
       if (statusRes.ok) aiStatus = await statusRes.json();
       if (optionsRes.ok) authOptions = await optionsRes.json();
+      if (meRes.ok) accountInfo = await meRes.json();
 
       if (stateRes.status === 200) {
         signedIn = true;
         useServerState(await stateRes.text());
       } else if (stateRes.status === 204) {
-        const meRes = await fetch('/api/auth/me');
-        if (meRes.ok) newAccount = await meRes.json();
+        if (accountInfo) newAccount = accountInfo;
         clearLocal();   // whatever this browser had belongs to someone else
       } else {
         markSignedOutLocally();
@@ -572,15 +683,34 @@
       const signin = new URLSearchParams(location.search).get('signin');
       if (signin) history.replaceState(null, '', location.pathname + location.hash);
 
+      if (newAccount) startNewAccount(newAccount);
+      if (accountInfo && S?.user) {
+        Object.assign(S.user, {
+          name: accountInfo.name,
+          email: accountInfo.email,
+          plan: accountInfo.plan,
+          hasPassword: accountInfo.hasPassword === true,
+          isAdmin: accountInfo.isAdmin === true,
+          usage: accountInfo.usage || null
+        });
+        renderUser();
+        renderSide();
+      }
+
       if (newAccount) {
-        startNewAccount(newAccount);
         S.signed = true;
         save();          // app.js's save; it reaches the server through onAppSaved
         go('welcome');
       } else if (signin === 'google' && signedIn) {
         go(S.onboarded ? (S.cur ? 'chat-' + S.cur : 'new') : 'welcome');
+        if (accountInfo && accountInfo.hasPassword === false) {
+          window.openPasswordSetup();
+        }
       } else if (signin === 'google_failed') {
         showToast('Google sign-in didn\'t work. Try again, or use your email and password.');
+      }
+      if (newAccount && signin === 'google' && accountInfo && accountInfo.hasPassword === false) {
+        window.openPasswordSetup();
       }
     };
     document.body.appendChild(script);

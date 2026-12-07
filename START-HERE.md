@@ -78,7 +78,7 @@ close and reopen the desktop app.
 | [docs/AI.md](docs/AI.md) | Request path, the 4 providers and their OOP, fallback rules, `Order`, models and tiers, every prompt (agent, Moderator routing, debate, verdict, memory, summary), vector recall with keyword fallback, limits, how to change things |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The parts · page load flow · message flow · sign-up/sign-in flow · how state is saved (incremental, RowHash, locking) · desktop app · OOP concepts table · why `bridge.js` · request pipeline |
 | [docs/FILES.md](docs/FILES.md) | Every file in the repo and what is in it, `bridge.js` function list, `app.js` section map with line numbers |
-| [docs/DATABASE.md](docs/DATABASE.md) | Database type and location, ER overview, conventions, all 19 tables column by column (incl. `MemoryEmbeddings` with the `VECTOR` column), why some FKs are NO ACTION, the trigger, the 3 procedures, the 2 views, JSON-to-columns mapping, viva queries |
+| [docs/DATABASE.md](docs/DATABASE.md) | Database type and location, ER overview, conventions, all 24 possible tables column by column (23 without vector caching), admin controls, why some FKs are NO ACTION, the trigger, the 4 procedures, the 2 views, JSON-to-columns mapping, viva queries |
 | [docs/FEATURES.md](docs/FEATURES.md) | Landing, accounts, onboarding, chats, modes/@mentions/commands, debates, streaming, files, projects, agents, memory, voice, search, settings, desktop control, demo mode, known gaps |
 | [docs/API.md](docs/API.md) | Every endpoint: request, response, status codes, curl |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Server won't start · desktop app · sign-up/sign-in · demo replies · AI errors · slow/short replies · Production mode · mic · saving · resetting · logs · diagnostics checklist |
@@ -96,10 +96,10 @@ close and reopen the desktop app.
 | AI agents | Working with **Groq** (first) and **Gemini** keys saved in user secrets. Claude and OpenRouter slots are ready (just add keys) |
 | Mic (speech-to-text) | Working (uses the Groq key) |
 | Saving to SQL Server | Working, incremental (only changed rows are written) |
-| Memory by meaning (vector recall) | Working (Gemini embeddings + SQL Server 2025 `VECTOR`), falls back to keywords automatically |
+| Memory by meaning (vector recall) | Gemini embeddings + SQL Server native vectors (2025+) or JSON/cosine fallback (2016–2022); falls back to keywords automatically |
 | Desktop app (WPF + WebView2) | Working |
 | Production mode | Tested: works once settings are environment variables ([PRODUCTION.md](docs/PRODUCTION.md)) |
-| Not built | Password reset, code on every sign-in (2FA), images sent to the AI, agents browsing the web |
+| Not built | Code on every sign-in (2FA), images sent to the AI, agents browsing the web |
 
 **Your secrets on this PC** (user secrets, never in the project folder): `Ai:Groq:ApiKey`,
 `Ai:Gemini:ApiKey`. **Not yet set:** `Email:UserName`, `Email:Password`, `Email:From`
@@ -111,6 +111,7 @@ SQL Server on your PC, and the AI comes from your own Groq/Gemini keys.
 ### Recent changes (Nov 2026)
 
 - Real email codes (hashed, 10 min, 5 tries), Google sign-in (off until keys exist).
+- Password reset by email code and manual paid-plan requests with admin review.
 - Saves write only new/changed/removed rows (`RowHash`).
 - OpenRouter added as a fourth AI provider. `Ai:Order` setting picks the order (Groq before
   Gemini because `gemini-3.8-flash` was timing out; Gemini now uses `gemini-3.5-flash`).
@@ -119,7 +120,7 @@ SQL Server on your PC, and the AI comes from your own Groq/Gemini keys.
 - Themed thin scrollbars; code blocks in replies.
 - **Vector recall:** memory picked by meaning (script `05_vector_memory.sql`, `EmbeddingService.cs`,
   `POST /api/memory/rank`), with keyword recall as the fallback.
-- Both apps run on .NET 8 **or newer** (`RollForward=Major`).
+- Both apps target .NET 10; install the .NET 10 SDK to build and the .NET 10 runtime to run.
 
 ---
 
@@ -142,7 +143,7 @@ SQL Server on your PC, and the AI comes from your own Groq/Gemini keys.
 
 1. Install .NET SDK 8+ and SQL Server + SSMS ([SETUP.md §1](docs/SETUP.md#1-install-the-tools)).
 2. Copy the `Legatus` folder.
-3. Run `database\01` … `05` in SSMS, in order (05 needs SQL Server 2025).
+3. Run `database\01` … `08` in SSMS, in order (05 uses JSON vectors on SQL Server 2016–2022 and native vectors on SQL Server 2025+; 06 adds admin controls, 07 manual billing, and 08 password-reset codes).
 4. If the SQL Server name differs, fix the connection string in
    `src\Legatus.Server\appsettings.json` ([SETUP.md §3](docs/SETUP.md#3-point-the-server-at-your-database)).
 5. Set the secrets again (user secrets don't travel with the folder): AI keys, and the email
@@ -158,7 +159,7 @@ database in SSMS and restore it on the other PC.
 
 | Term | Meaning here |
 |---|---|
-| **ASP.NET Core 8** | Microsoft's C# web framework. Our server (`Legatus.Server`) uses it. |
+| **ASP.NET Core 10** | Microsoft's C# web framework. Our server (`Legatus.Server`) uses it. |
 | **Minimal API** | Endpoints written as `app.MapPost("/api/...", handler)` instead of controller classes. |
 | **WPF** | Windows desktop UI framework. Our desktop app (`Legatus.Desktop`) uses it. |
 | **WebView2** | The Edge browser engine inside the WPF window; it shows the same web page. |
@@ -183,9 +184,8 @@ database in SSMS and restore it on the other PC.
 | **Tokens / MaxTokens** | Pieces of words the AI reads and writes; `MaxTokens` caps the reply length. |
 | **Smart / Total recall** | How much memory goes into each prompt; see [AI.md §5](docs/AI.md#5-memory-vector-recall-with-keyword-recall-as-the-fallback). |
 | **Embedding / vector** | A list of numbers (768 here) that represents a text's meaning; similar meanings point in similar directions. |
-| **Vector database** | Storage + search for embeddings. **Ours is SQL Server 2025 itself** (`VECTOR(768)` column, `VECTOR_DISTANCE`). |
+| **Vector database** | Storage + search for embeddings. Legatus uses SQL Server's native vectors on 2025+ or a JSON vector cache and C# cosine ranking on 2016–2022. |
 | **Cosine distance** | How far apart two vectors point: 0 = same meaning, bigger = less related. |
 | **Vector recall / keyword fallback** | Picking memory by meaning; if that fails, by shared words. |
 | **RowHash** | SHA-256 of a row's JSON, used to skip unchanged rows when saving. |
 | **`sp_getapplock`** | A SQL Server lock per user so two saves of the same user don't interleave. |
-| **RollForward=Major** | Lets the .NET 8 apps run on a PC that only has a newer .NET (e.g. 10). |

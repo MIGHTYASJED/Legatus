@@ -97,18 +97,19 @@ Authentication mode** → OK → restart the SQL Server service. Re-check the pa
 
 **Cause:** the database doesn't exist (scripts not run, or run on a different server), or
 your login has no user in it.
-**Fix:** run `database\01` … `05` in order **on the same server** your connection string names.
+**Fix:** run `database\01` … `06` in order **on the same server** your connection string names.
 Check in SSMS: **Databases → Legatus** exists.
 
 ### "Invalid object name 'dbo.UserSettings'" / "Could not find stored procedure 'dbo.usp_CreateUser'" / "Invalid column name 'EmailVerifiedAt'" or "'RowHash'" / "Invalid object name 'dbo.EmailCodes'"
 
 **Cause:** `02_tables.sql`, `03_triggers_procedures_views.sql` or `04_email_codes_and_faster_saves.sql`
-wasn't run (or ran in `master`). A database made before email codes needs `04`; vector memory needs `05`.
+wasn't run (or ran in `master`). A database made before email codes needs `04`; vector memory needs `05`;
+the admin dashboard requires `06_admin_controls.sql`.
 **Fix:** run the missing script. Each script starts with `USE Legatus;` so it lands in the
 right database. Check:
 ```sql
 SELECT name, type_desc FROM Legatus.sys.objects
-WHERE type IN ('U','P','V','TR') ORDER BY type_desc, name;   -- expect 19 tables (18 without script 05), 3 procs, 2 views, 1 trigger
+WHERE type IN ('U','P','V','TR') ORDER BY type_desc, name;   -- expect 22 tables (21 without script 05), 4 procs, 2 views, 1 trigger
 ```
 
 ### "The certificate chain was issued by an authority that is not trusted"
@@ -130,25 +131,24 @@ stopped half-way, [reset the database](#reset-the-whole-database) and run all th
 **Cause:** `02_tables.sql` was run twice. It's not meant to be re-run.
 **Fix:** nothing is broken — the tables exist. To start fresh, see [Reset the whole database](#reset-the-whole-database).
 
-### Build errors: "The current .NET SDK does not support targeting .NET 8.0" / "NETSDK1045"
+### Build errors: "The current .NET SDK does not support targeting .NET 10.0" / "NETSDK1045"
 
-**Cause:** the installed .NET SDK is older than 8. **Fix:** install SDK 8 or newer, then `dotnet --list-sdks`.
+**Cause:** the installed .NET SDK is older than 10. **Fix:** install the .NET 10 SDK, then `dotnet --list-sdks`.
 
-### "You must install or update .NET to run this application" (Framework 'Microsoft.AspNetCore.App', version '8.0.0')
+### "You must install or update .NET to run this application" (Framework 'Microsoft.AspNetCore.App', version '10.0.0')
 
-**Cause:** an old build from before `<RollForward>Major</RollForward>` was added to the
-`.csproj` files, on a PC with only a newer runtime. **Fix:** build again (`dotnet build`), or
-install the .NET 8 runtime.
+**Cause:** the .NET 10 runtime is missing. **Fix:** install it, or build and publish the app
+as self-contained for the target platform.
 
 ### Build error in the desktop project on a non-Windows PC
 
-`Legatus.Desktop` targets `net8.0-windows` (WPF). It only builds on Windows. The server
+`Legatus.Desktop` targets `net10.0-windows` (WPF). It only builds on Windows. The server
 builds anywhere.
 
 ### The page at http://localhost:5080 is blank or 404
 
 **Cause:** the server was started in a way that can't find `wwwroot` (for example by
-double-clicking the `.exe` in `bin\Debug\net8.0`).
+double-clicking the `.exe` in `bin\Debug\net10.0`).
 **Fix:** use `dotnet run` inside `src\Legatus.Server` (or F5 in Visual Studio).
 
 ---
@@ -165,7 +165,7 @@ or runs on another address.
    `Now listening on: http://localhost:5080`. Then click **Try again**.
 2. Check the addresses match: the page shows which URL it tried. It comes from
    `src\Legatus.Desktop\appsettings.json` → `"ServerUrl"`. The copy actually used sits
-   next to the `.exe` (`src\Legatus.Desktop\bin\Debug\net8.0-windows\appsettings.json`) and
+   next to the `.exe` (`src\Legatus.Desktop\bin\Debug\net10.0-windows\appsettings.json`) and
    is refreshed when you build — after editing, run `dotnet run` (which builds) or rebuild.
 3. In Visual Studio with multiple startup projects, the window can open before the server
    is ready. Just click **Try again**.
@@ -200,10 +200,11 @@ app and delete that folder.
 |---|---|---|
 | "An account with this email already exists. Sign in instead." | `409 email_taken` — the email is in `Users` (emails are compared lower-case). | Sign in, or use another email. To remove it: [delete a user](#delete-one-user-completely). |
 | "Too many attempts. Wait a minute and try again." | `429` — more than 10 sign-up/sign-in/code requests in one minute from your IP. All tabs and the desktop app on one PC share the limit. | Wait one minute. |
-| "Email or password is incorrect." | `401 wrong_password` — unknown email or wrong password. An account made with **Google** has no password. | Check caps lock, or use **Continue with Google** for a Google account. There's no reset yet; for testing, delete and recreate the user. |
+| "Email or password is incorrect." | `401 wrong_password` — unknown email or wrong password. Accounts created with **Google** initially have no password. | Check caps lock. For a Google-created account, use **Continue with Google**, then profile menu → **Settings** → **Password sign-in** to set a password (leave Current password blank). |
 | "Check your name, email and password." | `400 invalid` — rare, because the form checks first. | Name 2+ chars, valid email, password 8+ chars with a digit. |
 | "Can't reach the Legatus server. Is it running?" | The bridge couldn't reach the server, or the server crashed on that request (for example the database is down). | Look at the server window for the real error. |
 | The **Create account** button stays grey | The form's rules aren't met yet (the "8+ characters" and "One number" chips must both be green, name 2+ letters). | Fill them in. |
+| Password reset says it was requested, but no email arrives | The response intentionally does not confirm whether that address has an account. SMTP may be missing, refused, or the message may be in spam. | Check the server log for `Could not send a password reset code`; verify the address is registered and email-verified, then check SMTP settings and Spam. Existing databases must also have `08_password_reset.sql` applied. |
 | The 6-digit code never arrives | No SMTP account is set up (`Email` section empty), so in Development the server **prints** the email instead. Or it's in spam. | Look in the server window for `Your Legatus code is 123456`. To really send: [SETUP.md §4b](SETUP.md#4b-email-codes-and-google-sign-in). |
 | "We couldn't send the email. Try again in a minute." | `502 email_failed` — the SMTP server refused (wrong app password, wrong host/port). The server window shows why ("Could not send the code…"). | Check `Email:UserName`, `Email:Password` (a Gmail **app password**, not your normal one), `Email:Host`, port **587**. |
 | "That code didn't match." | Wrong digits. Only the **newest** code works after "Resend code". | Type the newest code. |
@@ -306,13 +307,14 @@ Vector recall **never breaks a chat**: if it fails, keyword recall is used. To s
 | Check | Expect |
 |---|---|
 | http://localhost:5080/api/ai/status | `"memory":true` (needs the Gemini key and `Ai:EmbeddingModel`) |
-| `SELECT COUNT(*) FROM Legatus.dbo.MemoryEmbeddings;` | grows as agents get notes |
+| SQL Server 2016–2022: `SELECT COUNT(*) FROM Legatus.dbo.MemoryEmbeddingsJson;` | grows as agents get notes |
+| SQL Server 2025+: `SELECT COUNT(*) FROM Legatus.dbo.MemoryEmbeddings;` | grows as agents get notes |
 | `SELECT TOP 5 * FROM Legatus.dbo.AiCalls WHERE Tier = 'embed' ORDER BY CalledAt DESC;` | `Succeeded = 1` |
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Server log: `Vector recall failed, the page will use keyword recall: Invalid object name 'dbo.MemoryEmbeddings'` | Script 05 not run | Run `database\05_vector_memory.sql` in SSMS |
-| Script 05 prints `SQL Server 2025 or newer is needed` | Older SQL Server has no `VECTOR` type | Upgrade, or live with keyword recall (everything else works) |
+| Server log: `Vector recall failed, the page will use keyword recall: Invalid object name 'dbo.MemoryEmbeddingsJson'` (SQL Server 2016–2022) | Script 05 not run | Run `database\05_vector_memory.sql` in SSMS |
+| Script 05 prints `SQL Server 2016 or newer is needed` | Server is too old for JSON vector caching | Upgrade SQL Server or use keyword recall |
 | `Embeddings answered 404` | `Ai:EmbeddingModel` name is wrong/retired | Check the models list (see [AI.md §3](AI.md#3-models-and-tiers)) |
 | `Embeddings answered 429` | Gemini free-tier limit | Wait; keyword recall covers it |
 | `Embeddings answered 400/403` | Gemini key missing/invalid | Fix `Ai:Gemini:ApiKey` |
@@ -524,7 +526,7 @@ or when you simply want an empty database. **This deletes all accounts and data.
    END
    ```
 3. Run `database\01_create_database.sql`, `02_tables.sql`, `03_triggers_procedures_views.sql`,
-   `04_email_codes_and_faster_saves.sql`, `05_vector_memory.sql` again, in order.
+   `04_email_codes_and_faster_saves.sql`, `05_vector_memory.sql`, `06_admin_controls.sql` again, in order.
 4. Start the server again.
 
 Afterwards **everyone must sign up again**: old sign-in cookies are rejected (the server
