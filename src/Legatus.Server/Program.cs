@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using Legatus.Server;
 using Legatus.Server.Ai;
 using Legatus.Server.Auth;
 using Legatus.Server.Data;
+using Microsoft.AspNetCore.DataProtection;
 using Legatus.Server.State;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -15,12 +17,23 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<UserRepository>();
 builder.Services.AddSingleton<StateRepository>();
+builder.Services.AddSingleton<AdminRepository>();
+builder.Services.AddSingleton<BillingRepository>();
+builder.Services.AddSingleton<PlanUsageService>();
 
 // Accounts
 builder.Services.AddSingleton<PasswordHasher>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.AddSingleton<EmailSender>();
 builder.Services.AddSingleton<EmailVerification>();
+builder.Services.AddSingleton<PasswordResetService>();
+IDataProtectionBuilder dataProtection = builder.Services.AddDataProtection().SetApplicationName("Legatus");
+string? keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
+if (!string.IsNullOrWhiteSpace(keyRingPath))
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyRingPath));
+}
+builder.Services.AddSingleton<ProviderKeyVault>();
 AuthenticationBuilder authentication = builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -78,6 +91,14 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("recall", context => RateLimitPartition.GetFixedWindowLimiter(
         partitionKey: context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
         factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+
+    options.AddPolicy("admin", context => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+
+    options.AddPolicy("billing", context => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
+        factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
 });
 
 // AI providers. Which one is tried first is set by "Ai:Order" in appsettings.json.
@@ -94,6 +115,7 @@ builder.Services.AddSingleton<Transcriber>();
 // ---------- Pipeline ----------
 
 var app = builder.Build();
+await app.Services.GetRequiredService<ProviderKeyVault>().InitializeAsync();
 
 app.UseDefaultFiles();   // "/" serves wwwroot/index.html
 app.UseStaticFiles();    // the web page: index.html, css/, js/
@@ -104,6 +126,8 @@ app.UseRateLimiter();    // after authentication, so the "ai" limit knows which 
 AuthEndpoints.Map(app);
 StateEndpoints.Map(app);
 AiEndpoints.Map(app);
+BillingEndpoints.Map(app);
+AdminEndpoints.Map(app);
 
 app.Run();
 

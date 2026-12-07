@@ -12,6 +12,11 @@ public sealed record SignUpRequest(string? FullName, string? Email, string? Pass
 public sealed record SignInRequest(string? Email, string? Password, bool KeepSignedIn);
 public sealed record VerifyRequest(string? Email, string? Code);
 public sealed record ResendRequest(string? Email);
+public sealed record SetPasswordRequest(string? CurrentPassword, string? NewPassword);
+/// <summary>Requests a password reset code for an email address.</summary>
+public sealed record PasswordResetRequest(string? Email);
+/// <summary>Confirms a password reset code and sets the new password.</summary>
+public sealed record ConfirmPasswordResetRequest(string? Email, string? Code, string? NewPassword);
 
 /// <summary>
 /// Sign up, verify the email, sign in (password or Google) and sign out.
@@ -30,6 +35,11 @@ public static class AuthEndpoints
         app.MapPost("/api/auth/login", SignInAsync).RequireRateLimiting("auth");
         app.MapPost("/api/auth/verify", VerifyAsync).RequireRateLimiting("auth");
         app.MapPost("/api/auth/resend", ResendAsync).RequireRateLimiting("auth");
+        app.MapPost("/api/auth/password-reset/request", RequestPasswordResetAsync).RequireRateLimiting("auth");
+        app.MapPost("/api/auth/password-reset/confirm", ConfirmPasswordResetAsync).RequireRateLimiting("auth");
+        app.MapPut("/api/auth/password", SetPasswordAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting("auth");
         app.MapPost("/api/auth/logout", async (HttpContext http) =>
         {
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -48,12 +58,26 @@ public static class AuthEndpoints
                 : Results.Redirect("/#login"));
 
         // The signed-in account, for a first sign-in that has no saved data yet.
-        app.MapGet("/api/auth/me", async (HttpContext http, UserRepository users) =>
-            Results.Json(new
+        app.MapGet("/api/auth/me", async (
+            HttpContext http, UserRepository users, PlanUsageService plans, IConfiguration configuration) =>
+        {
+            var account = await users.GetAccountAsync(http.User.GetUserId());
+            if (account is null)
             {
-                name = await users.GetNameAsync(http.User.GetUserId()),
-                email = http.User.FindFirstValue(ClaimTypes.Email),
-            })).RequireAuthorization();
+                return Results.Unauthorized();
+            }
+
+            PlanUsage usage = await plans.GetUsageAsync(http.User.GetUserId(), http.RequestAborted);
+            return Results.Json(new
+            {
+                name = account.Value.FullName,
+                email = account.Value.Email,
+                plan = account.Value.PlanName,
+                hasPassword = account.Value.HasPassword,
+                isAdmin = AdminAccess.IsAdmin(http.User, configuration),
+                usage,
+            });
+        }).RequireAuthorization();
     }
 
     /// <summary>Creates the account (not verified yet) and emails a 6-digit code. No cookie until the code is typed.</summary>
@@ -89,7 +113,14 @@ public static class AuthEndpoints
 
         if (user is null || !hasher.Verify(request.Password ?? "", user.PasswordHash))
         {
-            return ApiError.Create(StatusCodes.Status401Unauthorized, "wrong_password", "Email or password is incorrect.");
+            return ApiError.Create(
+                StatusCodes.Status401Unauthorized,
+                "wrong_password",
+                "Email or password is incorrect. If you created this account with Google, sign in with Google first, then set a password from your profile menu → Settings.");
+        }
+        if (user.IsSuspended)
+        {
+            return ApiError.Create(StatusCodes.Status403Forbidden, "account_suspended", "This account has been suspended. Contact the administrator.");
         }
 
         if (!user.EmailVerified)
@@ -106,6 +137,49 @@ public static class AuthEndpoints
         return Results.Json(new { name = user.FullName });
     }
 
+    private static async Task<IResult> SetPasswordAsync(
+        SetPasswordRequest request, HttpContext http, UserRepository users, PasswordHasher hasher)
+    {
+        string? email = http.User.FindFirstValue(ClaimTypes.Email);
+        if (email is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        UserRecord? user = await users.FindByEmailAsync(email);
+        if (user is null || user.UserId != http.User.GetUserId() || user.IsSuspended)
+        {
+            return Results.Unauthorized();
+        }
+
+        string newPassword = request.NewPassword ?? "";
+        if (newPassword.Length < 8 || !newPassword.Any(char.IsDigit))
+        {
+            return ApiError.Create(
+                StatusCodes.Status400BadRequest,
+                "invalid_password",
+                "The new password must be at least 8 characters and include a number.");
+        }
+
+        if (!string.Equals(user.PasswordHash, UserRepository.NoPassword, StringComparison.Ordinal)
+            && !hasher.Verify(request.CurrentPassword ?? "", user.PasswordHash))
+        {
+            return ApiError.Create(
+                StatusCodes.Status400BadRequest,
+                "wrong_current_password",
+                "Your current password is incorrect.");
+        }
+
+        bool updated = await users.SetPasswordAsync(
+            user.UserId, user.PasswordHash, hasher.Hash(newPassword));
+        return updated
+            ? Results.NoContent()
+            : ApiError.Create(
+                StatusCodes.Status409Conflict,
+                "password_changed",
+                "Your password changed in another request. Reload Settings and try again.");
+    }
+
     /// <summary>Checks the 6-digit code. When it is right, the email is verified and the user is signed in.</summary>
     private static async Task<IResult> VerifyAsync(
         VerifyRequest request, HttpContext http, UserRepository users, EmailVerification verification)
@@ -117,6 +191,10 @@ public static class AuthEndpoints
         if (user is null)
         {
             return ApiError.Create(StatusCodes.Status400BadRequest, "no_account", "Sign up again to get a new code.");
+        }
+        if (user.IsSuspended)
+        {
+            return ApiError.Create(StatusCodes.Status403Forbidden, "account_suspended", "This account has been suspended. Contact the administrator.");
         }
         if (user.EmailVerified)
         {
@@ -157,6 +235,63 @@ public static class AuthEndpoints
             SendCodeResult.Failed => EmailFailed(),
             _ => Results.NoContent(),
         };
+    }
+
+    private static async Task<IResult> RequestPasswordResetAsync(
+        PasswordResetRequest request,
+        UserRepository users,
+        PasswordResetService reset,
+        CancellationToken cancellationToken)
+    {
+        string email = (request.Email ?? "").Trim().ToLowerInvariant();
+        if (!EmailPattern.IsMatch(email))
+        {
+            return ApiError.Create(StatusCodes.Status400BadRequest, "invalid_email", "Enter a valid email address.");
+        }
+
+        UserRecord? user = await users.FindByEmailAsync(email);
+        if (user is { EmailVerified: true, IsSuspended: false })
+        {
+            // Keep the response identical for known and unknown accounts to prevent account discovery.
+            await reset.SendCodeAsync(user.UserId, email, cancellationToken);
+        }
+
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ConfirmPasswordResetAsync(
+        ConfirmPasswordResetRequest request,
+        UserRepository users,
+        PasswordHasher hasher,
+        PasswordResetService reset,
+        CancellationToken cancellationToken)
+    {
+        string email = (request.Email ?? "").Trim().ToLowerInvariant();
+        string code = (request.Code ?? "").Trim();
+        string newPassword = request.NewPassword ?? "";
+        if (!EmailPattern.IsMatch(email)
+            || !CodePattern.IsMatch(code)
+            || newPassword.Length < 8
+            || !newPassword.Any(char.IsDigit))
+        {
+            return ApiError.Create(
+                StatusCodes.Status400BadRequest,
+                "invalid_reset",
+                "Enter a valid email, the 6-digit code, and a password of at least 8 characters that includes a number.");
+        }
+
+        UserRecord? user = await users.FindByEmailAsync(email);
+        PasswordResetResult result = user is { EmailVerified: true, IsSuspended: false }
+            ? await reset.ResetPasswordAsync(
+                user.UserId, code, hasher.Hash(newPassword), cancellationToken)
+            : PasswordResetResult.InvalidCode;
+
+        return result == PasswordResetResult.Completed
+            ? Results.NoContent()
+            : ApiError.Create(
+                StatusCodes.Status400BadRequest,
+                "invalid_reset_code",
+                "That reset code is invalid or expired. Request a new code and try again.");
     }
 
     /// <summary>The cookie's contents: the user's id and email.</summary>
