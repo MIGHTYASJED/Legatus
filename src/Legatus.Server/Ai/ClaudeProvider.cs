@@ -6,14 +6,15 @@ namespace Legatus.Server.Ai;
 /// <summary>Anthropic's Messages API. Docs: https://docs.claude.com/en/api/messages</summary>
 public sealed class ClaudeProvider : AiProviderBase
 {
-    public ClaudeProvider(IHttpClientFactory httpClientFactory, IOptions<AiOptions> options)
-        : base(httpClientFactory, options.Value.Claude, options.Value.MaxTokens)
+    public ClaudeProvider(
+        IHttpClientFactory httpClientFactory, IOptionsMonitor<AiOptions> options, ProviderKeyVault keyVault)
+        : base(httpClientFactory, options, keyVault)
     {
     }
 
     public override string Name => "Claude";
 
-    protected override HttpRequestMessage CreateRequest(string prompt, string model)
+    protected override HttpRequestMessage CreateRequest(string prompt, string model, string apiKey)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages")
         {
@@ -25,7 +26,7 @@ public sealed class ClaudeProvider : AiProviderBase
                 messages = new[] { new { role = "user", content = prompt } },
             }),
         };
-        request.Headers.Add("x-api-key", ApiKey);
+        request.Headers.Add("x-api-key", apiKey);
         request.Headers.Add("anthropic-version", "2023-06-01");
         return request;
     }

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Legatus.Server.Auth;
+using Legatus.Server.Data;
 
 namespace Legatus.Server.State;
 
@@ -19,8 +20,15 @@ public static class StateEndpoints
                 : Results.Content(state.ToJsonString(), "application/json");
         });
 
-        group.MapPut("/", async (JsonObject state, HttpContext http, StateRepository states) =>
+        group.MapPut("/", async (
+            JsonObject state, HttpContext http, StateRepository states, PlanUsageService plans) =>
         {
+            string? planError = await plans.ValidateStateAsync(http.User.GetUserId(), state, http.RequestAborted);
+            if (planError is not null)
+            {
+                return ApiError.Create(StatusCodes.Status403Forbidden, "plan_limit", planError);
+            }
+
             await states.SaveAsync(http.User.GetUserId(), state);
             return Results.NoContent();
         });

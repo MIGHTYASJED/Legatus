@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Legatus.Server.Auth;
+using Legatus.Server.Data;
 
 namespace Legatus.Server.Ai;
 
@@ -18,7 +19,7 @@ public static class AiEndpoints
 
         app.MapPost("/api/ai/complete", CompleteAsync).RequireAuthorization().RequireRateLimiting("ai");
         app.MapPost("/api/memory/rank", RankMemoryAsync).RequireAuthorization().RequireRateLimiting("recall");
-        // .NET 8 wants an antiforgery token for form uploads; this API relies on the SameSite cookie instead.
+        // This form endpoint relies on the SameSite cookie instead of an antiforgery token.
         app.MapPost("/api/ai/transcribe", TranscribeAsync).RequireAuthorization().RequireRateLimiting("ai").DisableAntiforgery();
     }
 
@@ -26,10 +27,32 @@ public static class AiEndpoints
     /// Streams the reply back as plain text, piece by piece, so the agent appears to type.
     /// If no provider can answer, returns a JSON error instead: { code, message }.
     /// </summary>
-    private static async Task CompleteAsync(CompleteRequest request, HttpContext http, AiGateway gateway)
+    private static async Task CompleteAsync(
+        CompleteRequest request, HttpContext http, AiGateway gateway, PlanUsageService plans)
     {
         string tier = request.Tier == "quick" ? "quick" : "default";
         bool started = false;
+
+        if (!gateway.IsConfigured)
+        {
+            await ApiError.Create(
+                StatusCodes.Status503ServiceUnavailable, "not_configured",
+                "No AI provider is configured. An administrator can add a provider key.")
+                .ExecuteAsync(http);
+            return;
+        }
+
+        if (!await plans.TryConsumeAiRequestAsync(http.User.GetUserId(), http.RequestAborted))
+        {
+            PlanUsage usage = await plans.GetUsageAsync(http.User.GetUserId(), http.RequestAborted);
+            await ApiError.Create(
+                StatusCodes.Status429TooManyRequests, "plan_limit",
+                usage.DailyLimit == 0
+                    ? "The daily AI reply limit was reached."
+                    : $"You've reached today's {usage.Plan} plan limit ({usage.DailyLimit} AI replies). It resets at midnight UTC.")
+                .ExecuteAsync(http);
+            return;
+        }
 
         try
         {

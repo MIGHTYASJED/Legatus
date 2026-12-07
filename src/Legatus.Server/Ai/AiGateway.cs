@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using Legatus.Server.Data;
 using Microsoft.Extensions.Options;
 
@@ -13,9 +14,16 @@ public sealed class AiGateway
 {
     private readonly IReadOnlyList<IAiProvider> _providers;
     private readonly Database _database;
+    private readonly ProviderKeyVault _keyVault;
     private readonly ILogger<AiGateway> _logger;
+    private readonly ConcurrentDictionary<string, long> _nextKeyIndexes = new(StringComparer.OrdinalIgnoreCase);
 
-    public AiGateway(IEnumerable<IAiProvider> providers, IOptions<AiOptions> options, Database database, ILogger<AiGateway> logger)
+    public AiGateway(
+        IEnumerable<IAiProvider> providers,
+        IOptions<AiOptions> options,
+        Database database,
+        ProviderKeyVault keyVault,
+        ILogger<AiGateway> logger)
     {
         List<string> order = options.Value.Order
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
@@ -28,6 +36,7 @@ public sealed class AiGateway
 
         _providers = providers.OrderBy(Rank).ToList();   // OrderBy is stable, so unlisted ones keep their Program.cs order
         _database = database;
+        _keyVault = keyVault;
         _logger = logger;
     }
 
@@ -40,30 +49,47 @@ public sealed class AiGateway
 
         foreach (IAiProvider provider in _providers.Where(p => p.IsConfigured))
         {
-            bool started = false;
-            var timer = Stopwatch.StartNew();
-            try
+            IReadOnlyList<StoredProviderKey> keys = _keyVault.GetAllApiKeys(provider.Name);
+            if (keys.Count == 0)
             {
-                await provider.StreamAsync(prompt, tier, async text =>
-                {
-                    started = true;
-                    await onText(text);
-                }, cancellationToken);
-
-                await LogAsync(userId, provider, tier, true, timer, null);
-                return;
+                continue;
             }
-            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)   // the user pressing Stop is not a failure
-            {
-                await LogAsync(userId, provider, tier, false, timer, ex.Message);
-                _logger.LogWarning("{Provider} failed: {Message}", provider.Name, ex.Message);
 
-                // Part of the reply was already sent to the browser, so another provider can't take over.
-                if (started)
+            long firstKey = _nextKeyIndexes.AddOrUpdate(
+                provider.Name, 0, (_, current) => unchecked(current + 1));
+            int start = (int)(((firstKey % keys.Count) + keys.Count) % keys.Count);
+            bool succeeded = await TryKeysAsync(keys, start, async key =>
+            {
+                bool started = false;
+                var timer = Stopwatch.StartNew();
+                try
                 {
-                    return;
+                    await provider.StreamAsync(prompt, tier, async text =>
+                    {
+                        started = true;
+                        await onText(text);
+                    }, cancellationToken, key.PlainKey);
+
+                    await LogAsync(userId, provider, tier, true, timer, null);
+                    return true;
                 }
-                lastError = ex as AiProviderException ?? new AiProviderException(502, $"{provider.Name}: {ex.Message}");
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    await LogAsync(userId, provider, tier, false, timer, ex.Message);
+                    _logger.LogWarning("{Provider} key attempt failed: {Message}", provider.Name, ex.Message);
+
+                    // Part of the reply was already sent, so a different key/provider can't take over.
+                    if (started)
+                    {
+                        return true;
+                    }
+                    lastError = ex as AiProviderException ?? new AiProviderException(502, $"{provider.Name}: {ex.Message}");
+                    return false;
+                }
+            });
+            if (succeeded)
+            {
+                return;
             }
         }
 
@@ -87,5 +113,23 @@ public sealed class AiGateway
             // Logging must never break a reply.
             _logger.LogWarning("Could not log the AI call: {Message}", ex.Message);
         }
+    }
+
+    internal static async Task<bool> TryKeysAsync<T>(
+        IReadOnlyList<T> keys, int startIndex, Func<T, Task<bool>> tryKey)
+    {
+        if (keys.Count == 0)
+        {
+            return false;
+        }
+        int first = ((startIndex % keys.Count) + keys.Count) % keys.Count;
+        for (int offset = 0; offset < keys.Count; offset++)
+        {
+            if (await tryKey(keys[(first + offset) % keys.Count]))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }
