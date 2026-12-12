@@ -5,8 +5,8 @@ Twenty-five likely questions with short answers and the exact file to open. Lear
 
 **The 30-second pitch:** "Legatus is a group chat with AI agents. You ask once, a
 strategist, an engineer and a skeptic answer and argue, and a Moderator gives a verdict.
-The server is ASP.NET Core 8 in C#, the data is in SQL Server with 18 normalised tables
-(plus a vector table for memory search),
+The server is ASP.NET Core 10 in C#, the data is in SQL Server with 23 relational tables
+(plus one version-specific vector cache for memory search),
 and there's a WPF desktop app. The AI goes through an interface with four providers —
 Claude, Gemini, Groq, OpenRouter — so if one fails the next one answers."
 
@@ -183,14 +183,14 @@ several perspectives, "debate" for decisions. The `brief` tells the chosen agent
 what to deliver. With no AI key, `heuristicRoute` picks by keywords.
 
 **23. Do you use a vector database or embeddings for memory?**
-Yes, and the vector database is **SQL Server 2025 itself**. Each memory note is turned into a
-768-number embedding by Google's `gemini-embedding-001`, stored once in
-`dbo.MemoryEmbeddings (Model, TextHash, Embedding VECTOR(768))`. Before a reply, the question is
-embedded and SQL Server ranks the notes with `VECTOR_DISTANCE('cosine', ...)`; the 4 closest go
-into the prompt. Example: "what workout routine should I follow?" finds "lifts weights at
-the gym" with zero shared words. **Fallback:** if Google, the key or the table is missing, or
-it takes over 6 s, the browser uses keyword recall (`relevant()`: shared-word count), so a chat
-never breaks. Code: `EmbeddingService.cs`, `POST /api/memory/rank`, `prepareRecall` in `app.js`.
+Yes. Each memory note is turned into a 768-number embedding by Google's
+`gemini-embedding-001` and cached by model and text hash. SQL Server 2025+ stores and ranks
+vectors natively with `VECTOR_DISTANCE('cosine', ...)`; SQL Server 2016–2022 stores vectors
+as JSON and the app ranks them with cosine distance. The four closest notes go into the
+prompt. Example: "what workout routine should I follow?" finds "lifts weights at the gym"
+with zero shared words. **Fallback:** if Google, the key or the table is missing, or it takes
+over 6 s, the browser uses keyword recall (`relevant()`: shared-word count), so a chat never
+breaks. Code: `EmbeddingService.cs`, `POST /api/memory/rank`, `prepareRecall` in `app.js`.
 
 **23b. Why cache by hash and not store the text?**
 The text already lives in the memory tables. The cache only needs "this exact text → this
@@ -212,7 +212,7 @@ user secrets are not loaded, so settings come from environment variables
 
 | Fact | Value | Where |
 |---|---|---|
-| Tables / triggers / procs / views | 19 (incl. `MemoryEmbeddings`) / 1 / 3 / 2 | `database/` |
+| Tables / triggers / procs / views | 24 on SQL Server 2016+ (incl. vector cache) / 1 / 4 / 2 | `database/` |
 | Vector recall | `gemini-embedding-001`, 768 dims, cosine, top 4, 6 s timeout, keyword fallback | `EmbeddingService.cs`, `05_vector_memory.sql` |
 | Server address | `http://localhost:5080` | `appsettings.json` → `Urls` |
 | AI fallback order | Claude → Groq → Gemini → OpenRouter | `"Order"` in `appsettings.json`, sorted in `AiGateway` |
@@ -227,7 +227,8 @@ user secrets are not loaded, so settings come from environment variables
 
 ## Be honest about limitations (examiners like this)
 
-- No password reset yet. Google-made accounts have no password.
+- Password reset is available by email code; it requires SMTP configuration. Google-made
+  accounts can set a password from Settings after signing in.
 - Desktop control only **opens** apps from an allow-list.
 - The browser still uploads the whole state on each save; only the database work is
   incremental.
@@ -235,11 +236,12 @@ user secrets are not loaded, so settings come from environment variables
   the server's fallback chain.
 - Images aren't sent to the AI or stored.
 - Agents can't browse or open links, and can state wrong facts.
-- Vector recall needs the Gemini key and SQL Server 2025; otherwise it falls back to keywords.
-- The email code is only asked at sign-up, not at every sign-in.
+- Vector recall needs the Gemini key and script 05's vector cache; SQL Server 2016+ is
+  supported, with native vector ranking on 2025+ and an application-side fallback on older
+  supported versions.
+- Email codes verify sign-up and reset passwords; a code on every sign-in (2FA) is not built.
 - One of the prototype's demo chats suggests an INSTEAD OF trigger — we explain in Q14
   why the real database uses AFTER.
 
-**What we'd do next:** password reset (reusing the email codes), sending only changed
-parts from the browser, per-agent model choice, sending images to vision models, message
-limits per plan.
+**What we'd do next:** sending only changed parts from the browser, per-agent model choice,
+sending images to vision models, message limits per plan.

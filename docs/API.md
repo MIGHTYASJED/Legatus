@@ -9,21 +9,38 @@ is the static web page from `wwwroot` (`/` → `index.html`, `/js/...`, `/css/..
 | POST | `/api/auth/signup` | no | yes | create an account and email a 6-digit code |
 | POST | `/api/auth/verify` | no | yes | check the code, then sign in |
 | POST | `/api/auth/resend` | no | yes | email a new code |
+| POST | `/api/auth/password-reset/request` | no | yes (`auth`) | request a password-reset code |
+| POST | `/api/auth/password-reset/confirm` | no | yes (`auth`) | verify reset code and set a new password |
 | POST | `/api/auth/login` | no | yes | sign in |
 | POST | `/api/auth/logout` | no | no | sign out |
 | GET | `/api/auth/options` | no | no | is Google sign-in set up? |
 | GET | `/api/auth/google` | no | no | start "Continue with Google" |
-| GET | `/api/auth/me` | **yes** | no | the signed-in account's name and email |
+| GET | `/api/auth/me` | **yes** | no | signed-in account details, plan, and whether a password exists |
+| PUT | `/api/auth/password` | **yes** | yes (`auth`) | set or change the account password |
+| GET | `/api/billing` | **yes** | yes (`billing`) | current plan, bank payment details and request history |
+| POST | `/api/billing/requests` | **yes** | yes (`billing`) | submit a Pro/Ultra payment reference and screenshot |
+| GET | `/api/admin/summary` | **yes + admin email** | yes (`admin`) | dashboard counts |
+| GET | `/api/admin/users?q=...` | **yes + admin email** | yes (`admin`) | search accounts |
+| PUT | `/api/admin/users/{userId}/plan` | **yes + admin email** | yes (`admin`) | assign Free, Pro or Ultra |
+| GET | `/api/admin/billing/requests` | **yes + admin email** | yes (`admin`) | list pending manual-payment requests |
+| GET | `/api/admin/billing/requests/{requestId}/evidence` | **yes + admin email** | yes (`admin`) | view a submitted payment screenshot |
+| PUT | `/api/admin/billing/requests/{requestId}` | **yes + admin email** | yes (`admin`) | approve or reject a payment request |
+| PUT | `/api/admin/users/{userId}/suspension` | **yes + admin email** | yes (`admin`) | suspend or reactivate an account |
+| GET | `/api/admin/usage?days=7` | **yes + admin email** | yes (`admin`) | recent AI provider-call history |
+| GET | `/api/admin/audit` | **yes + admin email** | yes (`admin`) | recent admin changes |
+| GET | `/api/admin/providers` | **yes + admin email** | yes (`admin`) | provider-key configured status (never key values) |
+| PUT | `/api/admin/providers/{provider}` | **yes + admin email** | yes (`admin`) | set an encrypted provider key |
 | GET | `/api/state` | **yes** | no | load all of the user's data |
 | PUT | `/api/state` | **yes** | no | save all of the user's data |
 | GET | `/api/ai/status` | no | no | which AI features have keys |
 | POST | `/api/ai/complete` | **yes** | yes (`ai`) | stream an AI reply |
 | POST | `/api/ai/transcribe` | **yes** | yes (`ai`) | speech to text |
+| POST | `/api/memory/rank` | **yes** | yes (`recall`) | rank memory entries by semantic similarity |
 
 ## Common rules
 
 - **Request bodies** are JSON (`Content-Type: application/json`), except `/transcribe`
-  (multipart form). Property names are not case-sensitive (`fullName` = `FullName`).
+  and `/billing/requests` (multipart forms). Property names are not case-sensitive (`fullName` = `FullName`).
 - **Errors** written by our code always look like:
   ```json
   { "code": "email_taken", "message": "An account with this email already exists. Sign in instead." }
@@ -36,13 +53,22 @@ is the static web page from `wwwroot` (`/` → `index.html`, `/js/...`, `/css/..
   cookie is rejected and deleted. Without a valid cookie, protected endpoints answer
   **`401`** with an empty body (no redirect).
 - **Rate limits** (in `Program.cs`, fixed one-minute windows; the request over the limit gets **`429`**):
-  - `"auth"`: **10 requests per minute per IP address**, shared by signup, login, verify and resend.
+  - `"auth"`: **10 requests per minute per IP address**, shared by signup, login, verify,
+    resend, password reset and password changes.
   - `"ai"`: **60 requests per minute per account**, shared by `/api/ai/complete` and
     `/api/ai/transcribe`, so one account can't spend your API credit without limit
     (a 3-agent, 1-round debate is about 8 calls). The page shows "Too many requests
     right now" with a Retry button.
   - `"recall"`: **120 requests per minute per account** for `/api/memory/rank`, so memory
     ranking never uses up the `"ai"` limit.
+  - `"admin"`: **120 requests per minute per IP address**, shared by admin routes.
+  - `"billing"`: **5 requests per minute per account**, shared by billing routes.
+- Payment screenshots must be PNG, JPEG or WebP images no larger than **5 MB**. The server
+  checks the image signature and stores the file in SQL Server; only admins can view the
+  original evidence. Configure the receiving account with `Billing:BankAccountNumber`.
+- **Admin authorization**: a signed-in email must match `Admin:Email` (default
+  `legatusai.app@gmail.com`). Other signed-in users receive `403`; unauthenticated
+  requests receive `401`. The hidden dashboard link is not an authorization control.
 - **Unexpected server errors** (for example SQL Server is down) give **`500`**. In the
   Development environment the response body is an error page with the details, and the
   server window shows the exception.
@@ -123,6 +149,25 @@ Emails a new code (the old one stops working). Request: `{ "email": "test@exampl
 | 429 | `{"code":"too_soon", ...}` | a code was sent less than 30 seconds ago |
 | 502 | `{"code":"email_failed", ...}` | the SMTP server refused |
 
+### POST `/api/auth/password-reset/request`
+
+Request: `{ "email": "test@example.com" }`. Sends a six-digit reset code for a verified,
+active account. The response is **204** whether or not an eligible account exists, so the
+endpoint does not reveal registered addresses. A code is valid for 10 minutes and allows
+five attempts. The rate limiter applies; SMTP must be configured to deliver the message.
+
+### POST `/api/auth/password-reset/confirm`
+
+Request:
+```json
+{ "email": "test@example.com", "code": "123456", "newPassword": "NewPass123" }
+```
+
+Returns **204** after a successful reset. Invalid email, code, expiry, attempt count, account
+status or password requirements return `400 invalid_reset` or `400 invalid_reset_code`.
+The new password must be at least eight characters and include a number. The code is consumed
+after a successful reset; sign in using the new password.
+
 ### POST `/api/auth/login`
 
 Request:
@@ -135,7 +180,7 @@ Request:
 | Status | Body | When |
 |---|---|---|
 | **200** | `{"name":"Muhammad Asjed"}` (the account's `FullName`) | signed in; `LastLoginAt` updated; `Set-Cookie` |
-| 401 | `{"code":"wrong_password","message":"Email or password is incorrect."}` | unknown email **or** wrong password (same answer on purpose). Accounts made with Google have no password, so they always get this. |
+| 401 | `{"code":"wrong_password","message":"Email or password is incorrect. If you created this account with Google, sign in with Google first, then set a password from your profile menu → Settings."}` | unknown email **or** wrong password (same answer on purpose). Google-only users can set a password after signing in with Google. |
 | 403 | `{"code":"not_verified","message":"Verify your email first. We sent you a code."}` | right password, but the email was never verified; a new code was emailed (unless one was sent in the last 30 seconds) |
 | 502 | `{"code":"email_failed", ...}` | not verified, and the SMTP server refused |
 | 429 | (empty) | rate limit |
@@ -170,8 +215,55 @@ When Google isn't set up, it just redirects to `/#login`.
 
 ### GET `/api/auth/me`
 
-`{"name":"Test User","email":"test@example.com"}` for the signed-in account. `401` if not
-signed in. The page uses it after a first Google sign-in, when nothing is saved yet.
+Returns the signed-in account's name, email, plan, administrator flag, `hasPassword` flag,
+and current daily AI usage information. `401` if not signed in. The page uses `hasPassword`
+after Google sign-in to immediately prompt Google-only accounts to set a password.
+
+### PUT `/api/auth/password`
+
+Requires the signed-in account's cookie. Request:
+
+```json
+{ "currentPassword": "", "newPassword": "NewPass123" }
+```
+
+For Google-only accounts, `currentPassword` may be empty; the authenticated Google session
+proves control of the account. Accounts that already have a password must supply it. New
+passwords must be at least 8 characters and contain a number. Returns `204` on success,
+`400` for invalid input/current password, and `401` if the session is not valid.
+
+---
+
+## Admin
+
+All `/api/admin/*` routes require a valid sign-in and the allowlisted `Admin:Email`.
+The server enforces this independently on every route.
+
+| Route | Request | Result |
+|---|---|---|
+| `GET /api/admin/summary` | — | User, active/suspended, signup-today and AI-request-today counts |
+| `GET /api/admin/users?q=term` | Optional `q`, max 100 characters | Up to 200 matching account rows, including plan, suspension and today's usage |
+| `PUT /api/admin/users/{userId}/plan` | `{"plan":"Pro"}` | `204`; valid plans are `Free`, `Pro`, `Ultra` |
+| `GET /api/admin/billing/requests` | — | Pending payment requests and user details |
+| `GET /api/admin/billing/requests/{requestId}/evidence` | — | Screenshot bytes; admin-only |
+| `PUT /api/admin/billing/requests/{requestId}` | `{"approved":true,"note":null}` | `204`; approval applies the requested plan, rejection leaves the plan unchanged |
+| `PUT /api/admin/users/{userId}/suspension` | `{"suspended":true}` | `204`; admin cannot suspend their own account |
+| `GET /api/admin/usage?days=7` | Optional `days`, 1–90 (default 7) | Up to 200 recent provider-call rows |
+| `GET /api/admin/audit` | — | Up to 100 recent admin changes |
+| `GET /api/admin/providers` | — | Provider names and configured status only; never returns secret values |
+| `PUT /api/admin/providers/{provider}` | `{"apiKey":"..."}` | `204`; provider is Claude, Gemini, Groq or OpenRouter. Empty key clears the override. |
+
+Payment approvals/rejections, plan changes, suspension changes, and provider-key updates are recorded in the admin audit
+log. Provider-key overrides are encrypted using ASP.NET Core Data Protection before they
+are stored; retain the Data Protection key ring so the server can decrypt them after restart.
+Users submit a payment screenshot from **Plan & billing** in their account menu. One pending
+request is allowed per user; a rejected request can be resubmitted. The dashboard's **Payments**
+tab is available from the sidebar after signing in as the configured admin.
+
+`GET /api/billing` returns the signed-in user's current plan and request history plus the
+configured bank account number. `POST /api/billing/requests` accepts multipart fields `plan`
+(`Pro` or `Ultra`), optional `transactionReference` (up to 100 characters), and required
+`evidence` (PNG, JPEG or WebP, up to 5 MB).
 
 ---
 
@@ -285,7 +377,7 @@ Response `200`:
 | 401 | | not signed in |
 | 429 | | over 120 recall calls/min |
 | 503 | `not_configured` | no Gemini key or `EmbeddingModel` is empty |
-| 503 | `unavailable` | Google failed, no `MemoryEmbeddings` table, timeout… (logged; the page then uses keyword recall) |
+| 503 | `unavailable` | Google failed, vector-cache table missing, timeout… (logged; the page then uses keyword recall) |
 
 ```bat
 curl -b cookies.txt -H "Content-Type: application/json" -d "{\"query\":\"gym plan\",\"k\":1,\"lists\":{\"mine\":[\"lifts weights\",\"likes music\"]}}" http://localhost:5080/api/memory/rank

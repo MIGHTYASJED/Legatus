@@ -29,7 +29,15 @@ public static class GoogleSignIn
         }
 
         var users = context.HttpContext.RequestServices.GetRequiredService<UserRepository>();
-        int userId = await users.SignInWithGoogleAsync(email, name);
+        int userId;
+        try
+        {
+            userId = await users.SignInWithGoogleAsync(email, name);
+        }
+        catch (AccountSuspendedException ex)
+        {
+            throw new AuthenticationFailureException(ex.Message, ex);
+        }
 
         // Replace Google's claims with ours, so the cookie looks exactly like a password sign-in.
         context.Principal = AuthEndpoints.CreatePrincipal(userId, email);

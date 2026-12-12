@@ -55,7 +55,7 @@ function seedState(){
   const t=(h,m)=>{const d=new Date();d.setHours(h,m,0,0);return d.getTime()};
   return {
     v:3, brand:'Legatus', theme:'light', memoryMode:'smart', signed:false, onboarded:false,
-    user:{name:'Muhammad Asjed',email:'',plan:'Free'},
+    user:{name:'',email:'',plan:'Free'},
     agents:seedAgents(),
     defaultRoster:['moderator','athena','josh','andrew'],
     aboutYou:['Is building this app as a university semester project in C# with SQL Server, with a group of five.'],
@@ -134,7 +134,7 @@ function applyTheme(){document.body.classList.add('no-tr');document.body.setAttr
 function toggleTheme(){S.theme=S.theme==='dark'?'light':'dark';applyTheme();save()}
 document.addEventListener('click',e=>{if(e.target.closest('[data-theme-toggle]')){e.preventDefault();toggleTheme()}});
 function greeting(){const h=new Date().getHours();return h<12?'Good morning':h<17?'Good afternoon':'Good evening'}
-const first=()=>(S.user.name||'there').split(' ')[0];
+const first=()=>S.user.name?.trim().split(/\s+/)[0]||'there';
 
 /* popovers */
 let popOwner=null;
@@ -180,11 +180,18 @@ function route(){
   const h=(location.hash||'').slice(1)||'home';closePop();
   if(h==='home'||h==='how'||h==='pricing'||h==='faq'){show('site');document.body.style.overflow='';if(h!=='home')setTimeout(()=>$('#'+h)?.scrollIntoView({behavior:'smooth'}),30);else scrollTo(0,0);startDemo();return}
   stopDemo();
-  if(h==='login'||h==='signup'||h==='verify'){show('auth');renderAuth(h);return}
+  if(S.signed&&['login','signup','verify','forgot','reset'].includes(h)){
+    const page=!S.onboarded?'welcome':S.cur&&chatById(S.cur)?'chat-'+S.cur:'new';
+    location.replace('#'+page);return;
+  }
+  if(h==='login'||h==='signup'||h==='verify'||h==='forgot'||h==='reset'){show('auth');renderAuth(h);return}
   if(!S.signed){location.hash='login';return}
+  if(h==='admin'&&!S.user.isAdmin){location.replace('#new');return}
   if(h==='welcome'){show('onb');renderOnb();return}
   show('app');document.body.style.overflow='hidden';$('#app').classList.remove('navopen');
   renderUser();const mm=$('#main');mm.onclick=null;mm.oninput=null;
+  if(h==='admin')return renderAdmin();
+  if(h==='billing')return renderBilling();
   if(h==='projects')return renderProjects();
   if(h==='agents')return renderAgents();
   if(h==='new-agent')return renderAgentEditor(null);
@@ -246,6 +253,33 @@ function renderAuth(mode){
     $('#verifyBtn').onclick=async()=>{const bt=$('#verifyBtn');bt.disabled=true;bt.textContent='Verifying…';await sleep(700);S.signed=true;save();go(S.onboarded?'new':'welcome')};
     return;
   }
+  if(mode==='forgot'){
+    b.innerHTML=`<h1>Reset your password.</h1><p class="lede">Enter your account email and we’ll send a reset code if an account matches.</p>
+      <form id="passwordResetRequestForm" novalidate>
+        <div class="field"><div class="label">Email</div><input class="input" id="resetEmail" type="email" autocomplete="email" value="${esc(S.user.email||'')}" placeholder="you@example.com"></div>
+        <div class="err hidden" id="resetRequestErr"></div>
+        <button class="btn pri lg" id="requestResetButton" style="width:100%">Send reset code</button>
+      </form>
+      <div class="switch"><a href="#login">Back to sign in</a></div>`;
+    setTimeout(()=>$('#resetEmail').focus(),30);
+    return;
+  }
+  if(mode==='reset'){
+    const resetEmail=sessionStorage.getItem('legatus.password-reset.email')||S.user.email||'';
+    b.innerHTML=`<h1>Choose a new password.</h1><p class="lede">If an account exists for this email, a reset code was sent. It expires in 10 minutes.</p>
+      <form id="passwordResetForm" novalidate>
+        <div class="field"><div class="label">Email</div><input class="input" id="resetEmail" type="email" autocomplete="email" value="${esc(resetEmail)}"></div>
+        <div class="field"><div class="label">6-digit reset code</div><input class="input" id="resetCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div>
+        <div class="field"><div class="label">New password</div><input class="input" id="resetPassword" type="password" autocomplete="new-password"></div>
+        <div class="field"><div class="label">Confirm new password</div><input class="input" id="resetPasswordConfirm" type="password" autocomplete="new-password"></div>
+        <div class="err hidden" id="resetPasswordErr"></div>
+        <button class="btn pri lg" id="confirmResetButton" style="width:100%">Reset password</button>
+      </form>
+      <div class="switch"><a href="#reset" id="resendPasswordReset">Send another code</a> · <a href="#login">Back to sign in</a></div>`;
+    $('#resetCode').oninput=e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,6)};
+    setTimeout(()=>$('#resetCode').focus(),30);
+    return;
+  }
   const up=mode==='signup';
   b.innerHTML=`<h1>${up?'Create your account':'Welcome back'}</h1><p class="lede">${up?'Your council is three clicks away.':'Sign in to your council.'}</p>
     <button class="gbtn" id="gBtn">${G_ICON}Continue with Google</button><div class="or">or</div>
@@ -266,7 +300,7 @@ function renderAuth(mode){
   em.onblur=()=>$('#eErr').classList.toggle('hidden',!em.value||/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em.value.trim()));
   $('#eye').onclick=()=>{pw.type=pw.type==='password'?'text':'password'};
   const k=$('#keep');if(k)k.parentElement.onclick=e=>{e.preventDefault();k.classList.toggle('on');k.innerHTML=k.classList.contains('on')?ic(I.check):''};
-  if($('#forgot'))$('#forgot').onclick=e=>{e.preventDefault();toast('Password reset arrives with email codes')};
+  if($('#forgot'))$('#forgot').onclick=e=>{e.preventDefault();go('forgot')};
   $('#gBtn').onclick=async()=>{const g=$('#gBtn');g.textContent='Connecting to Google…';await sleep(700);S.signed=true;if(!S.user.email)S.user.email='mightyasjed@gmail.com';save();go(S.onboarded?'new':'welcome')};
   $('#aForm').onsubmit=async e=>{e.preventDefault();if(!valid()){$('#eErr').classList.toggle('hidden',/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em.value.trim()));if(!up)$('#pErr').classList.toggle('hidden',!!pw.value);return}
     const bt=$('#aSubmit');bt.disabled=true;bt.textContent=up?'Creating account…':'Signing in…';await sleep(600);
@@ -293,9 +327,10 @@ function renderOnb(){
     const list=Object.values(S.agents);
     o.innerHTML=top+`<div class="onb-body"><h1>Pick your council.</h1><p class="lede">Three is a good start. The Moderator joins every chat to keep order.</p>
       <div class="cards">${list.map(a=>{const on=a.mod||onbPick.includes(a.id);return `<button class="acard ${on?'on':''} ${a.mod?'locked':''}" style="--ag:${agVar(a)}" data-a="${a.id}">${avatar(a,'md')}<span class="check ${on?'on':''}">${a.mod?ic(I.lock,'style="width:11px;height:11px"'):on?ic(I.check):''}</span>${a.id==='andrew'?'<span class="rec">Recommended</span>':''}<div class="nm">${esc(a.name)}</div><div class="rl">${esc(a.role)}</div><div class="bl">${esc(a.blurb)}</div></button>`}).join('')}</div>
-      <div class="onb-foot"><span id="cnt">${onbPick.length} selected · Free includes 3 · Pro is unlimited</span><button class="btn pri lg" id="done">Start your first chat</button></div></div>`;
+      <div class="onb-foot"><span id="cnt">${onbPick.length} selected · ${planRules().name} includes ${planRules().maxCouncilAgents===Infinity?'unlimited':`up to ${planRules().maxCouncilAgents}`}</span><button class="btn pri lg" id="done">Start your first chat</button></div></div>`;
     o.querySelector('.cards').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const id=b.dataset.a;if(A(id).mod){toast('The Moderator is in every chat');return}
-      onbPick=onbPick.includes(id)?onbPick.filter(x=>x!==id):[...onbPick,id];renderOnb();if(onbPick.length>3)toast('More than 3 agents is a Pro feature — free in this prototype')};
+      if(!onbPick.includes(id)&&!canAddCouncilAgent(onbPick))return;
+      onbPick=onbPick.includes(id)?onbPick.filter(x=>x!==id):[...onbPick,id];renderOnb()};
     $('#done').onclick=()=>{S.defaultRoster=['moderator',...onbPick];S.onboarded=true;S.purpose=onbPurpose;draft=null;save();go('new')};
   }
   $('#skip').onclick=()=>{S.onboarded=true;save();go('new')};
@@ -308,6 +343,7 @@ let subAgentsOpen=false;
 function renderSide(animate){
   const h=(location.hash||'').slice(1);
   $$('.nav [data-go]').forEach(b=>b.classList.toggle('on',h===b.dataset.go||(b.dataset.go==='projects'&&h.startsWith('project-'))||(b.dataset.go==='agents'&&(h.startsWith('agent-')||h.startsWith('edit-')||h==='new-agent'))));
+  $('.nav [data-go="admin"]')?.classList.toggle('hidden',!S.user.isAdmin);
   const sorted=[...S.chats].sort((a,b)=>b.updated-a.updated);
   const starred=sorted.filter(c=>c.starred);
   const row=c=>{const active=c.id===S.cur&&h.startsWith('chat-');
@@ -339,13 +375,227 @@ $('#searchBtn').onclick=openSearch;
 $('#collapseBtn').onclick=()=>{$('#app').classList.toggle('collapsed');renderChatHeader()};
 $('#mscrim').onclick=()=>$('#app').classList.remove('navopen');
 $('#brandBtn').onclick=e=>{const b=e.currentTarget;openPop(b,`<div class="ph">Product name — try one</div>${NAMES.map(n=>`<button class="opt" data-nm="${n[0]}"><span style="min-width:0"><b style="font-weight:600;font-family:var(--serif);font-size:16px">${n[0]}</b><span class="desc">${esc(n[1])}</span></span>${n[0]===S.brand?`<span class="r">${ic(I.check)}</span>`:''}</button>`).join('')}`,{w:300}).onclick=ev=>{const o=ev.target.closest('[data-nm]');if(o){setBrand(o.dataset.nm);closePop();toast('Now called '+o.dataset.nm)}}};
-function renderUser(){const n=S.user.name||'You';$('#uName').textContent=n;$('#uAv').textContent=n.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();$('#uPlan').textContent=S.user.plan+' plan'}
-$('#userBtn').onclick=e=>{const b=e.currentTarget;openPop(b,`<div class="ph">${esc(S.user.email||S.user.name)}</div>
+function planRules(){
+  const plan=String(S.user.plan||'Free').toLowerCase();
+  return plan==='ultra'?{name:'Ultra',dailyLimit:0,maxCouncilAgents:Infinity,maxDebateRounds:5}
+    :plan==='pro'?{name:'Pro',dailyLimit:1000,maxCouncilAgents:Infinity,maxDebateRounds:5}
+      :{name:'Free',dailyLimit:25,maxCouncilAgents:3,maxDebateRounds:2};
+}
+function councilAgentCount(ids){return ids.filter(id=>!A(id)?.mod).length}
+function canAddCouncilAgent(ids){
+  const limit=planRules().maxCouncilAgents;
+  if(councilAgentCount(ids)<limit)return true;
+  toast(`${planRules().name} allows ${limit} agents plus the Moderator. Upgrade the plan to add more.`);
+  return false;
+}
+function renderUser(){
+  const n=S.user.name?.trim()||'User',usage=S.user.usage,plan=planRules();
+  $('#uName').textContent=n;
+  $('#uAv').textContent=n.split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
+  $('#uPlan').textContent=usage
+    ? `${plan.name} · ${usage.usedToday}/${usage.dailyLimit||'∞'} replies today`
+    : `${plan.name} plan`;
+}
+async function adminRequest(url,method='GET',body=null){
+  const res=await fetch(url,{
+    method,
+    headers:body?{'Content-Type':'application/json'}:undefined,
+    body:body?JSON.stringify(body):undefined
+  });
+  if(res.status===401){location.replace('#login');location.reload();throw new Error('Your session ended. Sign in again.')}
+  if(res.status===403){S.user.isAdmin=false;renderSide();go('new');throw new Error('Admin access is not available for this account.')}
+  if(!res.ok){
+    const data=await res.json().catch(()=>({}));
+    throw new Error(data.message||`Admin request failed (${res.status}).`);
+  }
+  return res.status===204?null:res.json();
+}
+async function billingRequest(url,method='GET',body=null){
+  const res=await fetch(url,{method,body});
+  if(res.status===401){location.replace('#login');location.reload();throw new Error('Your session ended. Sign in again.')}
+  if(!res.ok){
+    const data=await res.json().catch(()=>({}));
+    throw new Error(data.message||`Billing request failed (${res.status}).`);
+  }
+  return res.status===204?null:res.json();
+}
+async function renderBilling(){
+  const m=$('#main');
+  m.innerHTML=pageTop('Plan & billing')+`<div class="page billing-page"><div class="pg"><div class="pg-h"><div><h1>Plan & billing</h1><p>Choose a plan, make a manual bank payment, then submit its screenshot for review.</p></div></div><div class="admin-error">Loading billing details…</div></div></div>`;
+  try{
+    const billing=await billingRequest('/api/billing');
+    S.user.plan=billing.usage.plan;S.user.usage=billing.usage;renderUser();save();
+    const pending=billing.requests.find(r=>r.status==='Pending');
+    m.innerHTML=pageTop('Plan & billing')+`<div class="page billing-page"><div class="pg">
+      <div class="pg-h"><div><h1>Plan & billing</h1><p>Your current plan is <strong>${esc(billing.usage.plan)}</strong>. Paid plans are activated after an admin reviews your payment screenshot.</p></div></div>
+      <div class="billing-layout">
+        <section class="billing-card">
+          <h2>Request a plan</h2><p class="billing-copy">Send the payment to the account shown, then attach the transaction screenshot below.</p>
+          <form id="billingForm">
+            <div class="field"><label class="label" for="billingPlan">Choose a plan</label><select class="input" id="billingPlan" name="plan"><option value="Pro">Pro · Rs 2,250 / month</option><option value="Ultra">Ultra · Rs 6,750 / month</option></select></div>
+            <div class="field"><label class="label" for="billingReference">Transaction reference <span class="r">(optional)</span></label><input class="input" id="billingReference" name="transactionReference" maxlength="100" placeholder="Reference or transaction ID"></div>
+            <div class="field"><label class="label" for="billingEvidence">Payment screenshot</label><input class="input billing-file" id="billingEvidence" name="evidence" type="file" accept="image/png,image/jpeg,image/webp" required><div class="hint">PNG, JPEG or WebP · maximum 5 MB</div></div>
+            ${pending?`<div class="billing-pending"><strong>Payment request pending</strong><span>Your ${esc(pending.planName)} request was submitted ${new Date(pending.createdAt).toLocaleString()}. Wait for admin review before submitting another.</span></div>`:`<button class="btn pri" id="billingSubmit" type="submit">Submit payment for review</button>`}
+          </form>
+        </section>
+        <aside class="billing-instructions"><div class="eyebrow">Payment details</div><h2>${esc(billing.paymentMethod)}</h2><p>Transfer your selected plan's monthly amount to this bank account:</p><div class="billing-account">${esc(billing.bankAccountNumber)}</div><p>Keep the transaction screenshot. Your plan stays unchanged until the payment is approved.</p></aside>
+      </div>
+      <section class="billing-history"><h2>Payment requests</h2>
+        ${billing.requests.length?billing.requests.map(r=>`<div class="billing-request"><div><strong>${esc(r.planName)} · ${esc(r.status)}</strong><span>${new Date(r.createdAt).toLocaleString()}${r.transactionReference?` · Ref: ${esc(r.transactionReference)}`:''}</span>${r.adminNote?`<small>${esc(r.adminNote)}</small>`:''}</div><span class="admin-status ${r.status==='Approved'?'active':r.status==='Pending'?'pending':'suspended'}">${esc(r.status)}</span></div>`).join(''):'<p class="billing-copy">No payment requests yet.</p>'}
+      </section>
+    </div></div>`;
+    m.onsubmit=async e=>{
+      if(e.target.id!=='billingForm')return;
+      e.preventDefault();
+      const file=$('#billingEvidence').files[0];
+      if(!file)return toast('Choose your payment screenshot first.');
+      if(file.size>5*1024*1024)return toast('The screenshot must be 5 MB or smaller.');
+      const button=$('#billingSubmit');button.disabled=true;button.textContent='Submitting…';
+      try{
+        const form=new FormData(e.target);
+        await billingRequest('/api/billing/requests','POST',form);
+        toast('Payment screenshot sent for review');await renderBilling();
+      }catch(error){toast(error.message);button.disabled=false;button.textContent='Submit payment for review'}
+    };
+  }catch(error){
+    m.innerHTML=pageTop('Plan & billing')+`<div class="page billing-page"><div class="pg"><h1>Plan & billing</h1><div class="admin-error">${esc(error.message||'Could not load billing details.')}</div></div></div>`;
+  }
+}
+async function renderAdmin(tab='users',search=''){
+  renderSide();
+  const m=$('#main');
+  m.innerHTML=pageTop('Admin')+`<div class="page admin-page"><div class="pg"><div class="pg-h"><div><h1>Admin</h1><p>Manage accounts, plans, usage and server AI providers.</p></div></div><div class="admin-error">Loading admin data…</div></div>`;
+  try{
+    const summary=await adminRequest('/api/admin/summary');
+    let content='';
+    if(tab==='users'){
+      const users=await adminRequest('/api/admin/users?q='+encodeURIComponent(search));
+      content=`<form class="admin-search" id="adminSearch"><input class="input" id="adminSearchText" value="${esc(search)}" placeholder="Search name or email"><button class="btn" type="submit">${ic(I.search)}Search</button></form>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Plan</th><th>AI replies today</th><th>Joined / last login</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${users.map(u=>`<tr><td><strong>${esc(u.fullName)}</strong><small>${esc(u.email)}</small></td>
+          <td><select class="input admin-plan" data-plan="${u.userId}">${['Free','Pro','Ultra'].map(p=>`<option ${p===u.plan?'selected':''}>${p}</option>`).join('')}</select></td>
+          <td>${u.usedToday} / ${u.dailyLimit||'∞'}</td>
+          <td>${new Date(u.createdAt).toLocaleDateString()}<small>Last login: ${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'Never'}</small></td>
+          <td><span class="admin-status ${u.isSuspended?'suspended':'active'}">${u.isSuspended?'Suspended':'Active'}</span></td>
+          <td class="admin-actions"><button class="btn" data-save-plan="${u.userId}">Save plan</button><button class="btn ${u.isSuspended?'':'danger'}" data-suspend="${u.userId}" data-value="${!u.isSuspended}">${u.isSuspended?'Reactivate':'Suspend'}</button></td></tr>`).join('')}
+        ${users.length?'':'<tr><td colspan="6" class="admin-empty">No matching users.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='billing'){
+      const requests=await adminRequest('/api/admin/billing/requests');
+      content=`<div class="admin-section-head"><div><h2>Pending payment requests</h2><p>Inspect each screenshot before approving or rejecting the requested plan.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Plan</th><th>Transaction reference</th><th>Submitted</th><th>Evidence</th><th>Decision</th></tr></thead><tbody>
+        ${requests.map(r=>`<tr><td><strong>${esc(r.fullName)}</strong><small>${esc(r.email)}</small></td><td>${esc(r.planName)}</td><td>${esc(r.transactionReference||'—')}</td><td>${new Date(r.createdAt).toLocaleString()}</td>
+          <td><button class="btn" data-evidence="${r.requestId}">View screenshot</button></td>
+          <td class="admin-actions"><button class="btn pri" data-review="${r.requestId}" data-approved="true">Approve</button><button class="btn danger" data-review="${r.requestId}" data-approved="false">Reject</button></td></tr>`).join('')}
+        ${requests.length?'':'<tr><td colspan="6" class="admin-empty">No payment requests waiting for review.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='usage'){
+      const usage=await adminRequest('/api/admin/usage?days=30');
+      content=`<div class="admin-section-head"><div><h2>AI provider calls</h2><p>Latest 200 provider attempts, including fallback attempts.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Provider / model</th><th>Tier</th><th>Result</th><th>Duration</th><th>Time (UTC)</th></tr></thead><tbody>
+        ${usage.map(u=>`<tr><td>${esc(u.email)}</td><td>${esc(u.provider)}<small>${esc(u.model)}</small></td><td>${esc(u.tier)}</td><td><span class="admin-status ${u.succeeded?'active':'suspended'}">${u.succeeded?'Succeeded':'Failed'}</span></td><td>${u.durationMs} ms</td><td>${new Date(u.calledAt).toLocaleString()}</td></tr>`).join('')}
+        ${usage.length?'':'<tr><td colspan="6" class="admin-empty">No AI calls in this period.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='keys'){
+      const providers=await adminRequest('/api/admin/providers');
+      content=`<div class="admin-section-head"><div><h2>AI provider keys</h2><p>Keys are encrypted at rest. The server never returns saved key values.</p></div></div>
+        <div class="admin-provider-grid">${providers.map(p=>`<section class="admin-provider"><div class="admin-provider-head"><h3>${esc(p.provider)}</h3><span class="admin-status ${p.configured?'active':'suspended'}">${p.configured?`Configured${p.keyCount?` (${p.keyCount} keys)`:' (server key)'}`:'Not configured'}</span></div>
+          <div class="admin-provider-keys">${p.keys.length?p.keys.map((key,index)=>`<div class="admin-provider-key"><span>Key #${index+1}: ${esc(key.maskedPreview)}</span><button class="btn danger" data-remove-key="${key.keyId}" data-provider="${esc(p.provider)}">Remove</button></div>`).join(''):'<p>No admin-saved keys.</p>'}</div>
+          <label class="label" for="key-${esc(p.provider)}">Add one API key</label><input class="input" type="password" id="key-${esc(p.provider)}" autocomplete="new-password" placeholder="Paste one API key to add...">
+          <div class="admin-actions"><button class="btn pri" data-save-key="${esc(p.provider)}">Add Key</button><button class="btn danger" data-clear-key="${esc(p.provider)}" ${p.keyCount?'':'disabled'}>Clear all keys</button></div>
+          <div class="hint">Keys are tried in rotation. Clearing removes admin-saved keys; the server's app-settings key remains available as a fallback.</div></section>`).join('')}</div>
+        <div class="hint admin-key-note">Provider keys apply to everyone using this server. They are never exposed to regular users.</div>`;
+    }else{
+      const audit=await adminRequest('/api/admin/audit');
+      content=`<div class="admin-section-head"><div><h2>Admin activity</h2><p>Recent plan, account and provider-key changes.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Time (UTC)</th><th>Admin</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody>
+        ${audit.map(a=>`<tr><td>${new Date(a.createdAt).toLocaleString()}</td><td>${esc(a.actorEmail)}</td><td>${esc(a.action)}</td><td>${esc(a.targetEmail||'—')}</td><td>${esc(a.details||'—')}</td></tr>`).join('')}
+        ${audit.length?'':'<tr><td colspan="5" class="admin-empty">No admin activity yet.</td></tr>'}</tbody></table></div>`;
+    }
+
+    m.innerHTML=pageTop('Admin')+`<div class="page admin-page">
+      <div class="pg"><div class="pg-h"><div><h1>Admin</h1><p>Signed in as ${esc(S.user.email)}. Manual payment requests are reviewed here; user deletion is disabled.</p></div></div>
+      <div class="admin-stats">
+        <div class="admin-stat"><span>Users</span><strong>${summary.users}</strong></div>
+        <div class="admin-stat"><span>Active</span><strong>${summary.activeUsers}</strong></div>
+        <div class="admin-stat"><span>Suspended</span><strong>${summary.suspendedUsers}</strong></div>
+        <div class="admin-stat"><span>Sign-ups today</span><strong>${summary.signupsToday}</strong></div>
+        <div class="admin-stat"><span>AI requests today</span><strong>${summary.aiRequestsToday}</strong></div>
+      </div>
+      <div class="admin-tabs">${[['users','Users'],['billing','Payments'],['usage','Usage'],['keys','AI keys'],['audit','Audit log']].map(([key,label])=>`<button class="btn ${tab===key?'pri':''}" data-admin-tab="${key}">${label}</button>`).join('')}</div>
+      <section class="admin-panel">${content}</section></div></div>`;
+
+    m.onclick=async e=>{
+      const tabButton=e.target.closest('[data-admin-tab]');
+      if(tabButton)return renderAdmin(tabButton.dataset.adminTab,search);
+      const evidenceButton=e.target.closest('[data-evidence]');
+      if(evidenceButton){
+        const imageModal=modal(`<div class="mh"><h2>Payment screenshot</h2><p>Review the evidence before deciding.</p></div><img class="billing-evidence-preview" src="/api/admin/billing/requests/${evidenceButton.dataset.evidence}/evidence" alt="Uploaded payment screenshot"><div class="mf"><button class="btn" data-close-evidence>Close</button></div>`,'evidence-modal');
+        imageModal.querySelector('[data-close-evidence]').onclick=closeModal;
+        return;
+      }
+      const reviewButton=e.target.closest('[data-review]');
+      if(reviewButton){
+        const requestId=reviewButton.dataset.review,approved=reviewButton.dataset.approved==='true';
+        const note=approved?null:prompt('Optional reason for rejecting this payment screenshot:');
+        if(!approved&&note===null)return;
+        try{
+          await adminRequest(`/api/admin/billing/requests/${requestId}`,'PUT',{approved,note});
+          toast(approved?'Payment approved and plan activated':'Payment request rejected');
+          await renderAdmin('billing',search);
+        }catch(error){toast(error.message)}
+        return;
+      }
+      const planButton=e.target.closest('[data-save-plan]');
+      if(planButton){
+        const userId=planButton.dataset.savePlan;
+        const plan=m.querySelector(`[data-plan="${userId}"]`).value;
+        try{await adminRequest(`/api/admin/users/${userId}/plan`,'PUT',{plan});toast('User plan updated');await renderAdmin('users',search)}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const suspendButton=e.target.closest('[data-suspend]');
+      if(suspendButton){
+        const userId=suspendButton.dataset.suspend,suspended=suspendButton.dataset.value==='true';
+        try{await adminRequest(`/api/admin/users/${userId}/suspension`,'PUT',{suspended});toast(suspended?'User suspended':'User reactivated');await renderAdmin('users',search)}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const saveKey=e.target.closest('[data-save-key]');
+      if(saveKey){
+        const provider=saveKey.dataset.saveKey,key=$(`#key-${provider}`).value;
+        if(!key)return toast('Enter one API key.');
+        if(/[\s,]/.test(key))return toast('Enter one key only; spaces, commas and newlines are not allowed.');
+        try{await adminRequest(`/api/admin/providers/${encodeURIComponent(provider)}`,'PUT',{apiKey:key});toast(`${provider} key saved`);await renderAdmin('keys')}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const removeKey=e.target.closest('[data-remove-key]');
+      if(removeKey){
+        const provider=removeKey.dataset.provider,keyId=removeKey.dataset.removeKey;
+        if(!confirm(`Remove ${provider} key #${keyId}?`))return;
+        try{await adminRequest(`/api/admin/providers/${encodeURIComponent(provider)}/${keyId}`,'DELETE');toast(`${provider} key removed`);await renderAdmin('keys')}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const clearKey=e.target.closest('[data-clear-key]');
+      if(clearKey){
+        const provider=clearKey.dataset.clearKey;
+        if(!confirm(`Clear all saved ${provider} keys?`))return;
+        try{await adminRequest(`/api/admin/providers/${encodeURIComponent(provider)}`,'DELETE');toast(`${provider} keys cleared`);await renderAdmin('keys')}
+        catch(error){toast(error.message)}
+      }
+    };
+    const searchForm=$('#adminSearch');
+    if(searchForm)searchForm.onsubmit=e=>{e.preventDefault();renderAdmin('users',$('#adminSearchText').value.trim())};
+  }catch(error){
+    m.innerHTML=pageTop('Admin')+`<div class="page admin-page"><div class="pg"><h1>Admin</h1><div class="admin-error">${esc(error.message||'Could not load admin data.')}</div></div></div>`;
+  }
+}
+$('#userBtn').onclick=e=>{const b=e.currentTarget;openPop(b,`<div class="ph">${esc(S.user.email||S.user.name||'User')}</div>
+  <button class="opt" data-u="billing">${ic(I.bolt)}Plan & billing</button>
   <button class="opt" data-u="settings">${ic(I.gear)}Settings</button>
   <button class="opt" data-u="theme">${ic(S.theme==='dark'?I.sun:I.moon)}${S.theme==='dark'?'Light mode':'Dark mode'}</button>
   <button class="opt" data-u="home">${ic(I.eye)}View the home page</button>
   <div class="sep"></div><button class="opt" data-u="out">${ic(I.out)}Log out</button>`,{w:240,up:true}).onclick=ev=>{const o=ev.target.closest('[data-u]');if(!o)return;closePop();
-  const u=o.dataset.u;if(u==='settings')openSettings();if(u==='theme')toggleTheme();if(u==='home')go('home');if(u==='out'){S.signed=false;save();go('home')}}};
+  const u=o.dataset.u;if(u==='billing')go('billing');if(u==='settings')openSettings();if(u==='theme')toggleTheme();if(u==='home')go('home');if(u==='out'){S.signed=false;save();go('home')}}};
 function chatMenu(anchor,id){const c=chatById(id);openPop(anchor,`<button class="opt" data-m="star">${ic(I.star)}${c.starred?'Unstar':'Star'}</button><button class="opt" data-m="rename">${ic(I.edit)}Rename</button><button class="opt" data-m="move">${ic(I.folder)}Move to project</button><div class="sep"></div><button class="opt danger" data-m="del">${ic(I.trash)}Delete</button>`,{w:200}).onclick=ev=>{
   const o=ev.target.closest('[data-m]');if(!o)return;const m=o.dataset.m;closePop();
   if(m==='star'){c.starred=!c.starred;save();renderSide()}
@@ -650,6 +900,7 @@ async function agentTurn(c,id,instruction,{group=null,demo=null,images=null}={})
     if(stopFlag||e?.name==='AbortError'||e?.code==='aborted'){full=body&&!body.querySelector('.thinking')?body.textContent:''}
     else{ m.type='sys';m.err=true;
       if(e?.code==='not_granted'){m.text='Live agents need your permission to use Claude.';m.action='demo';m.actionLabel='Use demo replies instead';}
+      else if(e?.code==='plan_limit'){m.text=e.message||'You have reached your plan limit.';}
       else if(e?.code==='rate_limited'){m.text='Too many requests right now — wait a few seconds.';m.action='retry';m.actionLabel='Retry';}
       else {m.text=`${a.name} couldn't answer${e?.message?': '+e.message:''}.`;m.action='retry';m.actionLabel='Retry';}
       delete m._live;if(el)el.outerHTML=msgHTML(m);save();setBusy(c,false);stopFlag=true;return null}
@@ -812,7 +1063,8 @@ function agentPicker(anchor){
     <div class="sep"></div><button class="opt" data-new>${ic(I.plus)}Create a new agent</button>`;
   const p=openPop(anchor,draw(),{w:290,alignRight:anchor.id==='rosterBtn'});
   p.onclick=e=>{const t=e.target.closest('[data-t]');if(t){const id=t.dataset.t;if(A(id).mod){toast('The Moderator stays in every chat');return}
-      const inC=c.agents.includes(id);c.agents=inC?c.agents.filter(x=>x!==id):[...c.agents,id];save();
+      const inC=c.agents.includes(id);if(!inC&&!canAddCouncilAgent(c.agents))return;
+      c.agents=inC?c.agents.filter(x=>x!==id):[...c.agents,id];save();
       if(S.cur&&c.messages.length)sys(c,`${A(id).name} ${inC?'left':'joined'} the chat`);
       p.innerHTML=draw();renderChatHeader();renderSide();if(!S.cur||!c.messages.length)renderTranscript();return}
     if(e.target.closest('[data-new]')){closePop();editorReturn=S.cur?'chat-'+S.cur:'new';go('new-agent')}};
@@ -842,10 +1094,11 @@ function openDrawer(kind){
   }
   if(kind==='settings'){
     const seg=(k,opts)=>`<div class="seg" data-seg="${k}">${opts.map(o=>`<button data-v="${o[0]}" class="${String(k==='memoryMode'?memMode(c):(c[k]??''))===String(o[0])?'on':''}">${o[1]}</button>`).join('')}</div>`;
+    const maxRounds=Math.min(5,Math.max(planRules().maxDebateRounds,Number(c.rounds)||1));
     d.innerHTML=`<div class="dh"><h2>Chat settings</h2><button class="ibtn" data-close>${ic(I.x)}</button></div><div class="db">
       <div class="field"><div class="label">Name</div><input class="input" id="sName" value="${esc(c.title)}"></div>
       <div class="field"><div class="label">How the room answers by default</div>${seg('mode',[['auto','Auto'],['quick','Quick'],['all','Everyone'],['debate','Debate']])}<div class="hint" id="modeHint">${MODES[c.mode||'auto'][1]}.</div></div>
-      <div class="field"><div class="label">Rounds of rebuttal in a debate</div>${seg('rounds',[[1,'One'],[2,'Two'],[3,'Three']])}</div>
+      <div class="field"><div class="label">Rounds of rebuttal in a debate</div>${seg('rounds',Array.from({length:maxRounds},(_,i)=>[i+1,['One','Two','Three','Four','Five'][i]]))}<div class="hint">${planRules().name} allows up to ${planRules().maxDebateRounds} rounds.</div></div>
       <div class="field"><div class="label">How much the Moderator brings in</div>${seg('chatty',[['quiet','Quiet'],['balanced','Balanced'],['lively','Lively']])}<div class="hint">Quiet: one agent answers unless you ask for more. Lively: more voices join in.</div></div>
       <div class="field"><div class="label">Memory</div>${seg('memoryMode',[['smart','Smart recall'],['total','Total recall']])}<div class="hint" id="mmHint">${esc(MEMMODES[memMode(c)][1])}</div></div>
       <div class="dsec">AI providers</div><div class="chain">Claude Haiku 5.5 → Gemini → Groq, switching automatically on errors or limits. <span style="color:var(--ink-3)">In this prototype every reply comes from Claude.</span></div>
@@ -908,8 +1161,8 @@ function renderProject(id){
   };
 }
 function rosterModal(sel,done){let pick=[...sel];
-  const draw=()=>`<div class="mh"><h2>Choose agents</h2><p>The Moderator always joins.</p></div><div class="mb">${Object.values(S.agents).map(a=>{const on=a.mod||pick.includes(a.id);return `<button class="pick ${on?'on':''}" style="--ag:${agVar(a)}" data-a="${a.id}">${avatar(a,'sm')}<span><div class="nm">${esc(a.name)}</div><div class="rl">${esc(a.role)}</div></span><span class="check ${on?'on':''}">${a.mod?ic(I.lock,'style="width:10px;height:10px"'):on?ic(I.check):''}</span></button>`}).join('')}</div><div class="mf"><button class="btn" data-x>Cancel</button><button class="btn pri" data-ok>Save</button></div>`;
-  const m=modal(draw());m.onclick=e=>{const b=e.target.closest('[data-a]');if(b&&!A(b.dataset.a).mod){const id=b.dataset.a;pick=pick.includes(id)?pick.filter(x=>x!==id):[...pick,id];m.innerHTML=draw();return}
+  const draw=()=>`<div class="mh"><h2>Choose agents</h2><p>The Moderator always joins. ${planRules().name} includes up to ${planRules().maxCouncilAgents===Infinity?'unlimited':planRules().maxCouncilAgents} agents.</p></div><div class="mb">${Object.values(S.agents).map(a=>{const on=a.mod||pick.includes(a.id);return `<button class="pick ${on?'on':''}" style="--ag:${agVar(a)}" data-a="${a.id}">${avatar(a,'sm')}<span><div class="nm">${esc(a.name)}</div><div class="rl">${esc(a.role)}</div></span><span class="check ${on?'on':''}">${a.mod?ic(I.lock,'style="width:10px;height:10px"'):on?ic(I.check):''}</span></button>`}).join('')}</div><div class="mf"><button class="btn" data-x>Cancel</button><button class="btn pri" data-ok>Save</button></div>`;
+  const m=modal(draw());m.onclick=e=>{const b=e.target.closest('[data-a]');if(b&&!A(b.dataset.a).mod){const id=b.dataset.a;if(!pick.includes(id)&&!canAddCouncilAgent(pick))return;pick=pick.includes(id)?pick.filter(x=>x!==id):[...pick,id];m.innerHTML=draw();return}
     if(e.target.closest('[data-x]'))closeModal();if(e.target.closest('[data-ok]')){if(!pick.includes('moderator'))pick.unshift('moderator');closeModal();done(pick)}}}
 
 /* =====================================================================
@@ -1001,9 +1254,14 @@ function openSearch(){
   $('#sq').oninput=()=>{sel=0;draw()};$('#sq').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();sel=(sel+1)%list.length;draw()}if(e.key==='ArrowUp'){e.preventDefault();sel=(sel-1+list.length)%list.length;draw()}if(e.key==='Enter'&&list[sel]){closeModal();list[sel].run()}};
   m.onclick=e=>{const b=e.target.closest('[data-i]');if(b){closeModal();list[+b.dataset.i].run()}};
 }
-function openSettings(){
-  const draw=()=>`<div class="mh"><h2>Settings</h2></div><div class="mb">
+function openSettings(passwordSetup=false){
+  const draw=()=>`<div class="mh"><h2>${passwordSetup?'Set a password':'Settings'}</h2></div><div class="mb">
     <div class="field"><div class="label">Your name</div><input class="input" id="stName" value="${esc(S.user.name)}"></div>
+    <div class="dsec">Password sign-in</div>
+    <p class="hint">${passwordSetup?'Add a password now so you can also sign in with your Gmail and password.':'Google-only account? Leave current password blank and choose a new one. To change an existing password, enter your current one.'}</p>
+    <div class="field"><div class="label">Current password</div><input class="input" id="currentPassword" type="password" autocomplete="current-password"></div>
+    <div class="field"><div class="label">New password</div><input class="input" id="newPassword" type="password" autocomplete="new-password"><div class="hint">At least 8 characters and one number.</div></div>
+    <button class="btn" id="savePassword">Set password</button>
     <div class="field"><div class="label">Appearance</div><div class="seg" id="stTheme"><button data-t="light" class="${S.theme==='light'?'on':''}">Light</button><button data-t="dark" class="${S.theme==='dark'?'on':''}">Dark</button></div></div>
     <div class="field"><div class="label">Memory for new chats</div>${['smart','total'].map(k=>`<button class="mode-card ${S.memoryMode===k?'on':''}" data-gm="${k}"><b>${MEMMODES[k][0]}</b><span>${MEMMODES[k][1]}</span></button>`).join('')}</div>
     <div class="field"><div class="label">Default council for new chats <button style="color:var(--green-text);font-weight:500" id="stRoster">Edit</button></div><div style="display:flex;align-items:center;gap:10px">${stack(S.defaultRoster,6,'sm')}<span class="hint" style="margin:0">${esc(namesList(S.defaultRoster.filter(x=>A(x))))}</span></div></div>
@@ -1012,14 +1270,26 @@ function openSettings(){
     <div class="field"><div class="label">Prototype data</div><button class="btn danger" id="stReset">Reset to the starting demo</button></div></div>
     <div class="mf"><button class="btn pri" data-x>Done</button></div>`;
   const m=modal(draw());
+  if(passwordSetup)setTimeout(()=>$('#newPassword')?.focus(),30);
   m.oninput=e=>{if(e.target.id==='stName'){S.user.name=e.target.value;save();renderUser()}};
   m.onclick=e=>{if(e.target.closest('[data-x]'))closeModal();
+    if(e.target.closest('#savePassword')){
+      const button=$('#savePassword'),currentPassword=$('#currentPassword').value,newPassword=$('#newPassword').value;
+      if(newPassword.length<8||!/\d/.test(newPassword)){toast('Use at least 8 characters and include a number.');return}
+      button.disabled=true;button.textContent='Saving…';
+      fetch('/api/auth/password',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword,newPassword})})
+        .then(async res=>{const data=await res.json().catch(()=>({}));if(res.status===401){location.replace('#login');location.reload();throw new Error('Your session ended. Sign in again.')}if(!res.ok)throw new Error(data.message||'Could not set the password.');$('#currentPassword').value='';$('#newPassword').value='';if(passwordSetup){S.user.hasPassword=true;closeModal();toast('Password sign-in is ready.')}else toast('Password sign-in is ready.');})
+        .catch(error=>toast(error.message||'Could not reach the server.'))
+        .finally(()=>{if($('#savePassword')){button.disabled=false;button.textContent='Set password'}});
+      return;
+    }
     const t=e.target.closest('[data-t]');if(t){S.theme=t.dataset.t;applyTheme();save();m.innerHTML=draw()}
     const b=e.target.closest('[data-b]');if(b){setBrand(b.dataset.b);m.innerHTML=draw()}
     const gm=e.target.closest('[data-gm]');if(gm){S.memoryMode=gm.dataset.gm;save();m.innerHTML=draw()}
     if(e.target.closest('#stRoster'))rosterModal(S.defaultRoster,r=>{S.defaultRoster=r;save();openSettings()});
     if(e.target.closest('#stReset')){const keepSigned=S.signed;S=seedState();S.signed=keepSigned;S.onboarded=true;save();closeModal();setBrand(S.brand);applyTheme();go('chat-c1');toast('Reset to the starting demo')}};
 }
+window.openPasswordSetup=()=>openSettings(true);
 
 /* =====================================================================
    Keyboard

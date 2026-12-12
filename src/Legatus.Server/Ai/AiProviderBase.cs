@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Options;
 
 namespace Legatus.Server.Ai;
 
@@ -13,34 +14,54 @@ namespace Legatus.Server.Ai;
 public abstract class AiProviderBase : IAiProvider
 {
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly ProviderOptions _options;
+    private readonly IOptionsMonitor<AiOptions> _options;
+    private readonly ProviderKeyVault _keyVault;
 
-    protected AiProviderBase(IHttpClientFactory httpClientFactory, ProviderOptions options, int maxTokens)
+    protected AiProviderBase(
+        IHttpClientFactory httpClientFactory,
+        IOptionsMonitor<AiOptions> options,
+        ProviderKeyVault keyVault)
     {
         _httpClientFactory = httpClientFactory;
         _options = options;
-        MaxTokens = maxTokens;
+        _keyVault = keyVault;
     }
 
     public abstract string Name { get; }
 
-    public bool IsConfigured => _options.IsConfigured;
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(ApiKey)
+        && !string.IsNullOrWhiteSpace(CurrentOptions.Model);
 
-    protected string ApiKey => _options.ApiKey;
+    protected string ApiKey => _keyVault.ResolveApiKey(Name, CurrentOptions.ApiKey);
 
-    protected int MaxTokens { get; }
+    protected int MaxTokens => _options.CurrentValue.MaxTokens;
 
-    public string ModelFor(string tier) => _options.ModelFor(tier);
+    public string ModelFor(string tier) => CurrentOptions.ModelFor(tier);
+
+    private ProviderOptions CurrentOptions => Name switch
+    {
+        "Claude" => _options.CurrentValue.Claude,
+        "Gemini" => _options.CurrentValue.Gemini,
+        "Groq" => _options.CurrentValue.Groq,
+        "OpenRouter" => _options.CurrentValue.OpenRouter,
+        _ => throw new InvalidOperationException($"Unknown AI provider '{Name}'."),
+    };
 
     /// <summary>Builds the HTTP request for this provider.</summary>
-    protected abstract HttpRequestMessage CreateRequest(string prompt, string model);
+    protected abstract HttpRequestMessage CreateRequest(string prompt, string model, string apiKey);
 
     /// <summary>Returns the new text inside one streamed event, or null if the event has none.</summary>
     protected abstract string? ReadText(JsonNode streamEvent);
 
-    public async Task StreamAsync(string prompt, string tier, Func<string, Task> onText, CancellationToken cancellationToken)
+    public async Task StreamAsync(
+        string prompt,
+        string tier,
+        Func<string, Task> onText,
+        CancellationToken cancellationToken,
+        string? apiKey = null)
     {
-        using HttpRequestMessage request = CreateRequest(prompt, ModelFor(tier));
+        using HttpRequestMessage request = CreateRequest(prompt, ModelFor(tier), apiKey ?? ApiKey);
         HttpClient client = _httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromMinutes(2);
 
