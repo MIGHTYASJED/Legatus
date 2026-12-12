@@ -703,14 +703,8 @@
         go('welcome');
       } else if (signin === 'google' && signedIn) {
         go(S.onboarded ? (S.cur ? 'chat-' + S.cur : 'new') : 'welcome');
-        if (accountInfo && accountInfo.hasPassword === false) {
-          window.openPasswordSetup();
-        }
       } else if (signin === 'google_failed') {
         showToast('Google sign-in didn\'t work. Try again, or use your email and password.');
-      }
-      if (newAccount && signin === 'google' && accountInfo && accountInfo.hasPassword === false) {
-        window.openPasswordSetup();
       }
     };
     document.body.appendChild(script);

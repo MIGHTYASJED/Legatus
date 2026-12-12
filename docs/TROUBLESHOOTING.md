@@ -112,6 +112,14 @@ SELECT name, type_desc FROM Legatus.sys.objects
 WHERE type IN ('U','P','V','TR') ORDER BY type_desc, name;   -- expect 22 tables (21 without script 05), 4 procs, 2 views, 1 trigger
 ```
 
+### "Invalid object name 'dbo.ProviderApiKeyEntries'" at server startup
+
+**Cause:** `database\09_multi_provider_keys.sql` has not been run against the database used by
+the server's connection string.
+**Fix:** run that script in SSMS, or from the repository folder run
+`sqlcmd -S localhost -E -C -I -i database\09_multi_provider_keys.sql` (adjust the server
+name to match the connection string). Then restart the server.
+
 ### "The certificate chain was issued by an authority that is not trusted"
 
 **Cause:** `Microsoft.Data.SqlClient` 5 encrypts by default and checks the server's

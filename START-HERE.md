@@ -143,7 +143,7 @@ SQL Server on your PC, and the AI comes from your own Groq/Gemini keys.
 
 1. Install .NET SDK 8+ and SQL Server + SSMS ([SETUP.md §1](docs/SETUP.md#1-install-the-tools)).
 2. Copy the `Legatus` folder.
-3. Run `database\01` … `08` in SSMS, in order (05 uses JSON vectors on SQL Server 2016–2022 and native vectors on SQL Server 2025+; 06 adds admin controls, 07 manual billing, and 08 password-reset codes).
+3. Run `database\01` … `09` in SSMS, in order (05 uses JSON vectors on SQL Server 2016–2022 and native vectors on SQL Server 2025+; 06 adds admin controls, 07 manual billing, 08 password-reset codes, and 09 encrypted multi-provider API keys).
 4. If the SQL Server name differs, fix the connection string in
    `src\Legatus.Server\appsettings.json` ([SETUP.md §3](docs/SETUP.md#3-point-the-server-at-your-database)).
 5. Set the secrets again (user secrets don't travel with the folder): AI keys, and the email

@@ -51,21 +51,21 @@ dotnet --list-sdks
 3. Do the same for `database\02_tables.sql`, then `database\03_triggers_procedures_views.sql`,
    then `database\04_email_codes_and_faster_saves.sql`, `database\05_vector_memory.sql`,
    `database\06_admin_controls.sql`, `database\07_manual_billing.sql`, and
-   `database\08_password_reset.sql`.
+   `database\08_password_reset.sql`, and `database\09_multi_provider_keys.sql`.
    **The order matters.** 02 needs the database from 01; 03 through 07 follow the tables from 02.
    05 adds JSON-backed vector memory on SQL Server 2016–2022, or native vector memory on
    SQL Server 2025+. Versions older than SQL Server 2016 use keyword recall. 06 adds the
-   admin, encrypted provider-key and daily-usage tables; 07 adds the manual billing review
-   queue; 08 adds password-reset codes.
+   admin and daily-usage tables; 07 adds the manual billing review queue; 08 adds
+   password-reset codes; 09 adds encrypted multi-provider API keys.
 4. Check: in Object Explorer, right-click **Databases → Refresh**. Open **Legatus → Tables**.
    You should see the 23 relational tables plus one vector-cache table on SQL Server 2016+
    (`MemoryEmbeddingsJson` on SQL Server 2016–2022 or `MemoryEmbeddings` on 2025+), including
    `dbo.Users`, `dbo.Agents`, `dbo.Chats`, `dbo.EmailCodes`, `dbo.PasswordResetCodes`, `dbo.UserDailyUsage`,
-   `dbo.ProviderApiKeys`, `dbo.AdminAuditLog`, …).
+   `dbo.ProviderApiKeys`, `dbo.ProviderApiKeyEntries`, `dbo.AdminAuditLog`, …).
 
 > **Upgrading an older database?** Run `04_email_codes_and_faster_saves.sql`,
 > `05_vector_memory.sql`, `06_admin_controls.sql`, `07_manual_billing.sql`, and
-> `08_password_reset.sql`.
+> `08_password_reset.sql`, and `09_multi_provider_keys.sql`.
 > It adds what is missing and keeps all data. Existing accounts count as already verified.
 
 Prefer the command line? `sqlcmd` works too (run from the repo folder):
@@ -79,6 +79,7 @@ sqlcmd -S localhost -E -C -I -i database\05_vector_memory.sql
 sqlcmd -S localhost -E -C -I -i database\06_admin_controls.sql
 sqlcmd -S localhost -E -C -I -i database\07_manual_billing.sql
 sqlcmd -S localhost -E -C -I -i database\08_password_reset.sql
+sqlcmd -S localhost -E -C -I -i database\09_multi_provider_keys.sql
 ```
 
 (`-E` = Windows login, `-C` = trust the server certificate, `-I` = `QUOTED_IDENTIFIER ON`,
@@ -87,7 +88,7 @@ which the filtered index needs — the scripts also set it themselves. Use
 
 > Running `02_tables.sql` a second time fails with "There is already an object named 'Users'".
 > That is expected: it creates tables and does not drop them. `01`, `03`, `04`, `05`, `06`,
-> `07`, and `08` are safe to run again.
+> `07`, `08`, and `09` are safe to run again.
 
 ### Admin dashboard
 

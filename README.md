@@ -135,8 +135,9 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    database\06_admin_controls.sql
    database\07_manual_billing.sql
    database\08_password_reset.sql
+   database\09_multi_provider_keys.sql
    ```
-   Already have the database from before? Run `04` through `08`; they only add what is missing.
+   Already have the database from before? Run `04` through `09`; they only add what is missing.
    (`05` creates a JSON-backed cache on SQL Server 2016–2022 and a native vector table on
    SQL Server 2025+. SQL Server versions older than 2016 use keyword recall.)
    Sign in with `legatusai.app@gmail.com` to see the Admin item in the sidebar. Other accounts
@@ -212,7 +213,7 @@ dotnet test Legatus.sln -c Release
 
 ```
 Legatus.sln
-database/                         SQL scripts (run 01 through 08 in order)
+database/                         SQL scripts (run 01 through 09 in order)
 src/Legatus.Server/               ASP.NET Core 10 server + the web page (wwwroot)
 src/Legatus.Desktop/              WPF desktop app (WebView2)
 tests/Legatus.Server.Tests/       focused embedding math tests
