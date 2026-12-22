@@ -2,13 +2,7 @@ using Microsoft.Data.SqlClient;
 
 namespace Legatus.Server.Data;
 
-public sealed record UserRecord(
-    int UserId,
-    string FullName,
-    string PasswordHash,
-    bool EmailVerified,
-    bool IsSuspended,
-    string PlanName);
+public sealed record UserRecord(int UserId, string FullName, string PasswordHash, bool EmailVerified);
 
 /// <summary>Reads and writes rows in the Users table.</summary>
 public sealed class UserRepository
@@ -61,7 +55,7 @@ public sealed class UserRepository
     {
         await using var connection = await _database.OpenAsync();
         await using var command = Database.Command(connection, null,
-            "SELECT UserId, FullName, PasswordHash, CAST(CASE WHEN EmailVerifiedAt IS NULL THEN 0 ELSE 1 END AS BIT), IsSuspended, PlanName FROM dbo.Users WHERE Email = @Email",
+            "SELECT UserId, FullName, PasswordHash, CAST(CASE WHEN EmailVerifiedAt IS NULL THEN 0 ELSE 1 END AS BIT) FROM dbo.Users WHERE Email = @Email",
             ("@Email", email));
 
         await using var reader = await command.ExecuteReaderAsync();
@@ -70,13 +64,7 @@ public sealed class UserRepository
             return null;
         }
 
-        return new UserRecord(
-            reader.GetInt32(0),
-            reader.GetString(1),
-            reader.GetString(2),
-            reader.GetBoolean(3),
-            reader.GetBoolean(4),
-            reader.GetString(5));
+        return new UserRecord(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3));
     }
 
     public async Task<string?> GetNameAsync(int userId)
@@ -87,36 +75,12 @@ public sealed class UserRepository
         return await command.ExecuteScalarAsync() as string;
     }
 
-    public async Task<(string FullName, string Email, string PlanName, bool HasPassword)?> GetAccountAsync(int userId)
-    {
-        await using var connection = await _database.OpenAsync();
-        await using var command = Database.Command(connection, null,
-            """
-            SELECT FullName, Email, PlanName,
-                   CAST(CASE WHEN PasswordHash = @NoPassword THEN 0 ELSE 1 END AS BIT)
-            FROM dbo.Users
-            WHERE UserId = @UserId AND IsSuspended = 0
-            """,
-            ("@UserId", userId),
-            ("@NoPassword", NoPassword));
-        await using var reader = await command.ExecuteReaderAsync();
-        return await reader.ReadAsync()
-            ? (reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetBoolean(3))
-            : null;
-    }
-
     /// <summary>
     /// Google has confirmed this person owns the email. Signs them in to the account with that email,
     /// creating it first if needed, and returns its id.
     /// </summary>
     public async Task<int> SignInWithGoogleAsync(string email, string fullName)
     {
-        UserRecord? existing = await FindByEmailAsync(email);
-        if (existing?.IsSuspended == true)
-        {
-            throw new AccountSuspendedException();
-        }
-
         int? userId = await MarkGoogleSignInAsync(email);
         if (userId is null)
         {
@@ -131,7 +95,7 @@ public sealed class UserRepository
     {
         await using var connection = await _database.OpenAsync();
         await using var command = Database.Command(connection, null,
-            "SELECT COUNT(*) FROM dbo.Users WHERE UserId = @UserId AND Email = @Email AND IsSuspended = 0",
+            "SELECT COUNT(*) FROM dbo.Users WHERE UserId = @UserId AND Email = @Email",
             ("@UserId", userId), ("@Email", email));
         return Convert.ToInt32(await command.ExecuteScalarAsync()) == 1;
     }
@@ -143,20 +107,6 @@ public sealed class UserRepository
             "UPDATE dbo.Users SET LastLoginAt = SYSUTCDATETIME() WHERE UserId = @UserId",
             ("@UserId", userId));
         await command.ExecuteNonQueryAsync();
-    }
-
-    public async Task<bool> SetPasswordAsync(int userId, string expectedPasswordHash, string newPasswordHash)
-    {
-        await using var connection = await _database.OpenAsync();
-        await using var command = Database.Command(connection, null, """
-            UPDATE dbo.Users
-            SET PasswordHash = @NewPasswordHash
-            WHERE UserId = @UserId AND PasswordHash = @ExpectedPasswordHash AND IsSuspended = 0
-            """,
-            ("@UserId", userId),
-            ("@ExpectedPasswordHash", expectedPasswordHash),
-            ("@NewPasswordHash", newPasswordHash));
-        return await command.ExecuteNonQueryAsync() == 1;
     }
 
     /// <summary>
@@ -173,17 +123,9 @@ public sealed class UserRepository
                 EmailVerifiedAt = COALESCE(EmailVerifiedAt, SYSUTCDATETIME()),
                 LastLoginAt     = SYSUTCDATETIME()
             OUTPUT INSERTED.UserId
-            WHERE Email = @Email AND IsSuspended = 0
+            WHERE Email = @Email
             """,
             ("@Email", email), ("@NoPassword", NoPassword));
         return await command.ExecuteScalarAsync() is int userId ? userId : null;
-    }
-}
-
-public sealed class AccountSuspendedException : Exception
-{
-    public AccountSuspendedException()
-        : base("This account has been suspended.")
-    {
     }
 }

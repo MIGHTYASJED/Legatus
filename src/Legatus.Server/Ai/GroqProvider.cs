@@ -7,15 +7,14 @@ namespace Legatus.Server.Ai;
 /// <summary>Groq's OpenAI-compatible chat API. Docs: https://console.groq.com/docs/api-reference</summary>
 public sealed class GroqProvider : AiProviderBase
 {
-    public GroqProvider(
-        IHttpClientFactory httpClientFactory, IOptionsMonitor<AiOptions> options, ProviderKeyVault keyVault)
-        : base(httpClientFactory, options, keyVault)
+    public GroqProvider(IHttpClientFactory httpClientFactory, IOptions<AiOptions> options)
+        : base(httpClientFactory, options.Value.Groq, options.Value.MaxTokens)
     {
     }
 
     public override string Name => "Groq";
 
-    protected override HttpRequestMessage CreateRequest(string prompt, string model, string apiKey)
+    protected override HttpRequestMessage CreateRequest(string prompt, string model)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions")
         {
@@ -27,7 +26,7 @@ public sealed class GroqProvider : AiProviderBase
                 messages = new[] { new { role = "user", content = prompt } },
             }),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
         return request;
     }
 

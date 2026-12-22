@@ -6,15 +6,14 @@ namespace Legatus.Server.Ai;
 /// <summary>Google's Gemini API. Docs: https://ai.google.dev/api/generate-content</summary>
 public sealed class GeminiProvider : AiProviderBase
 {
-    public GeminiProvider(
-        IHttpClientFactory httpClientFactory, IOptionsMonitor<AiOptions> options, ProviderKeyVault keyVault)
-        : base(httpClientFactory, options, keyVault)
+    public GeminiProvider(IHttpClientFactory httpClientFactory, IOptions<AiOptions> options)
+        : base(httpClientFactory, options.Value.Gemini, options.Value.MaxTokens)
     {
     }
 
     public override string Name => "Gemini";
 
-    protected override HttpRequestMessage CreateRequest(string prompt, string model, string apiKey)
+    protected override HttpRequestMessage CreateRequest(string prompt, string model)
     {
         string url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:streamGenerateContent?alt=sse";
         var request = new HttpRequestMessage(HttpMethod.Post, url)
@@ -27,7 +26,7 @@ public sealed class GeminiProvider : AiProviderBase
                 generationConfig = new { maxOutputTokens = MaxTokens, thinkingConfig = new { thinkingLevel = "low" } },
             }),
         };
-        request.Headers.Add("x-goog-api-key", apiKey);
+        request.Headers.Add("x-goog-api-key", ApiKey);
         return request;
     }
 
