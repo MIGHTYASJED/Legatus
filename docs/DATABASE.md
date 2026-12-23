@@ -1,6 +1,6 @@
 # The database
 
-Database name: **`Legatus`** (SQL Server). Created and updated by nine scripts in `database/`:
+Database name: **`Legatus`** (SQL Server). Created and updated by ten scripts in `database/`:
 
 | Script | Creates |
 |---|---|
@@ -13,11 +13,13 @@ Database name: **`Legatus`** (SQL Server). Created and updated by nine scripts i
 | `07_manual_billing.sql` | `BillingRequests` for paid-plan requests and screenshot evidence, with one pending request per user. Safe to run again. |
 | `08_password_reset.sql` | `PasswordResetCodes` for hashed, expiring password-reset codes. Safe to run again. |
 | `09_multi_provider_keys.sql` | `ProviderApiKeyEntries` for encrypted, appendable provider keys. It preserves any legacy `ProviderApiKeys` row and is safe to run again. |
+| `10_login_lockout.sql` | `Users.FailedLoginAttempts` for the 13-attempt password lockout. Safe to run again. |
 
 In total: **25 tables, 1 trigger, 4 stored procedures, 2 views** on SQL Server 2016+
 (23 tables on older versions without vector caching).
 
-Run `09_multi_provider_keys.sql` after `06_admin_controls.sql`. Legacy protected keys are
+Run `09_multi_provider_keys.sql` after `06_admin_controls.sql`, then run
+`10_login_lockout.sql` to add the password-attempt counter. Legacy protected keys are
 copied without decrypting them in SQL Server; on server startup the key vault decrypts
 each migrated value and replaces its temporary fingerprint with the SHA-256 fingerprint
 of the raw key. Undecryptable legacy entries are skipped at runtime rather than stopping
@@ -141,7 +143,8 @@ In words:
 | `FullName` | NVARCHAR(400) | NOT NULL | Display name. Can be changed in Settings. |
 | `PasswordHash` | NVARCHAR(200) | NOT NULL | `pbkdf2$100000$<salt>$<hash>`. Never the password itself. Accounts made with Google store `google`, which no password matches. |
 | `PlanName` | NVARCHAR(20) | NOT NULL, default `'Free'` | Shown under your name; approved payment requests set Pro or Ultra. |
-| `IsSuspended` | BIT | NOT NULL, default 0 (script 06) | Suspended accounts cannot sign in or use the API. |
+| `IsSuspended` | BIT | NOT NULL, default 0 (script 06) | Suspended or locked accounts cannot sign in or use the API. |
+| `FailedLoginAttempts` | INT | NOT NULL, default 0 (script 10) | Consecutive incorrect password attempts; the 13th blocks the account pending admin approval. |
 | `CreatedAt` | DATETIME2(0) | default `SYSUTCDATETIME()` | Sign-up time (UTC). |
 | `LastLoginAt` | DATETIME2(0) | NULL | Last successful sign-in (UTC). |
 | `EmailVerifiedAt` | DATETIME2(0) | NULL (added by script 04) | When the 6-digit code was typed (or Google sign-in). **NULL = not verified**: the account can't sign in yet. |

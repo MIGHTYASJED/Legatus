@@ -111,16 +111,46 @@ public static class AuthEndpoints
         string email = (request.Email ?? "").Trim().ToLowerInvariant();
         UserRecord? user = await users.FindByEmailAsync(email);
 
-        if (user is null || !hasher.Verify(request.Password ?? "", user.PasswordHash))
+        if (user?.IsSuspended == true)
         {
             return ApiError.Create(
-                StatusCodes.Status401Unauthorized,
-                "wrong_password",
-                "Email or password is incorrect. If you created this account with Google, sign in with Google first, then set a password from your profile menu → Settings.");
+                StatusCodes.Status403Forbidden,
+                "account_suspended",
+                user.FailedLoginAttempts >= UserRepository.MaxFailedLoginAttempts
+                    ? "This account is blocked after too many incorrect passwords. An administrator must approve access."
+                    : "This account has been suspended. Contact the administrator.");
         }
-        if (user.IsSuspended)
+
+        if (user is null || !hasher.Verify(request.Password ?? "", user.PasswordHash))
         {
-            return ApiError.Create(StatusCodes.Status403Forbidden, "account_suspended", "This account has been suspended. Contact the administrator.");
+            if (user is null)
+            {
+                return ApiError.Create(
+                    StatusCodes.Status401Unauthorized,
+                    "wrong_password",
+                    "Email or password is incorrect. If you created this account with Google, sign in with Google first, then set a password from your profile menu → Settings.");
+            }
+
+            FailedLoginResult? failure = await users.RecordFailedLoginAsync(user.UserId);
+            if (failure is null || failure.IsBlocked)
+            {
+                return ApiError.Create(
+                    StatusCodes.Status403Forbidden,
+                    "account_locked",
+                    "This account is blocked after 13 incorrect passwords. An administrator must approve access.");
+            }
+
+            string message = "Email or password is incorrect. If you created this account with Google, sign in with Google first, then set a password from your profile menu → Settings.";
+            return failure.Attempts == UserRepository.MaxFailedLoginAttempts - 1
+                ? Results.Json(
+                    new
+                    {
+                        code = "wrong_password",
+                        message,
+                        attempts = failure.Attempts,
+                    },
+                    statusCode: StatusCodes.Status401Unauthorized)
+                : ApiError.Create(StatusCodes.Status401Unauthorized, "wrong_password", message);
         }
 
         if (!user.EmailVerified)

@@ -8,13 +8,15 @@ public sealed record UserRecord(
     string PasswordHash,
     bool EmailVerified,
     bool IsSuspended,
-    string PlanName);
+    string PlanName,
+    int FailedLoginAttempts);
 
 /// <summary>Reads and writes rows in the Users table.</summary>
 public sealed class UserRepository
 {
     /// <summary>Stored as the password of accounts made with Google. It is not a valid hash, so no password matches it.</summary>
     public const string NoPassword = "google";
+    public const int MaxFailedLoginAttempts = 13;
 
     private const int UniqueKeyViolation = 2627;   // SQL Server error number for a duplicate UNIQUE value
 
@@ -61,7 +63,7 @@ public sealed class UserRepository
     {
         await using var connection = await _database.OpenAsync();
         await using var command = Database.Command(connection, null,
-            "SELECT UserId, FullName, PasswordHash, CAST(CASE WHEN EmailVerifiedAt IS NULL THEN 0 ELSE 1 END AS BIT), IsSuspended, PlanName FROM dbo.Users WHERE Email = @Email",
+            "SELECT UserId, FullName, PasswordHash, CAST(CASE WHEN EmailVerifiedAt IS NULL THEN 0 ELSE 1 END AS BIT), IsSuspended, PlanName, FailedLoginAttempts FROM dbo.Users WHERE Email = @Email",
             ("@Email", email));
 
         await using var reader = await command.ExecuteReaderAsync();
@@ -76,7 +78,8 @@ public sealed class UserRepository
             reader.GetString(2),
             reader.GetBoolean(3),
             reader.GetBoolean(4),
-            reader.GetString(5));
+            reader.GetString(5),
+            reader.GetInt32(6));
     }
 
     public async Task<string?> GetNameAsync(int userId)
@@ -140,9 +143,31 @@ public sealed class UserRepository
     {
         await using var connection = await _database.OpenAsync();
         await using var command = Database.Command(connection, null,
-            "UPDATE dbo.Users SET LastLoginAt = SYSUTCDATETIME() WHERE UserId = @UserId",
+            "UPDATE dbo.Users SET LastLoginAt = SYSUTCDATETIME(), FailedLoginAttempts = 0 WHERE UserId = @UserId",
             ("@UserId", userId));
         await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task<FailedLoginResult?> RecordFailedLoginAsync(int userId)
+    {
+        await using var connection = await _database.OpenAsync();
+        await using var command = Database.Command(connection, null, """
+            UPDATE dbo.Users
+            SET FailedLoginAttempts = FailedLoginAttempts + 1,
+                IsSuspended = CASE
+                    WHEN FailedLoginAttempts + 1 >= @MaxAttempts THEN 1
+                    ELSE IsSuspended
+                END
+            OUTPUT INSERTED.FailedLoginAttempts, INSERTED.IsSuspended
+            WHERE UserId = @UserId AND IsSuspended = 0
+            """,
+            ("@UserId", userId),
+            ("@MaxAttempts", MaxFailedLoginAttempts));
+
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync()
+            ? new FailedLoginResult(reader.GetInt32(0), reader.GetBoolean(1))
+            : null;
     }
 
     public async Task<bool> SetPasswordAsync(int userId, string expectedPasswordHash, string newPasswordHash)
@@ -171,7 +196,8 @@ public sealed class UserRepository
             UPDATE dbo.Users
             SET PasswordHash    = CASE WHEN EmailVerifiedAt IS NULL THEN @NoPassword ELSE PasswordHash END,
                 EmailVerifiedAt = COALESCE(EmailVerifiedAt, SYSUTCDATETIME()),
-                LastLoginAt     = SYSUTCDATETIME()
+                LastLoginAt     = SYSUTCDATETIME(),
+                FailedLoginAttempts = 0
             OUTPUT INSERTED.UserId
             WHERE Email = @Email AND IsSuspended = 0
             """,
@@ -179,6 +205,8 @@ public sealed class UserRepository
         return await command.ExecuteScalarAsync() is int userId ? userId : null;
     }
 }
+
+public sealed record FailedLoginResult(int Attempts, bool IsBlocked);
 
 public sealed class AccountSuspendedException : Exception
 {

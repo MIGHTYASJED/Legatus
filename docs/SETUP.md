@@ -51,12 +51,13 @@ dotnet --list-sdks
 3. Do the same for `database\02_tables.sql`, then `database\03_triggers_procedures_views.sql`,
    then `database\04_email_codes_and_faster_saves.sql`, `database\05_vector_memory.sql`,
    `database\06_admin_controls.sql`, `database\07_manual_billing.sql`, and
-   `database\08_password_reset.sql`, and `database\09_multi_provider_keys.sql`.
+   `database\08_password_reset.sql`, `database\09_multi_provider_keys.sql`, then
+   `database\10_login_lockout.sql`.
    **The order matters.** 02 needs the database from 01; 03 through 07 follow the tables from 02.
    05 adds JSON-backed vector memory on SQL Server 2016–2022, or native vector memory on
    SQL Server 2025+. Versions older than SQL Server 2016 use keyword recall. 06 adds the
    admin and daily-usage tables; 07 adds the manual billing review queue; 08 adds
-   password-reset codes; 09 adds encrypted multi-provider API keys.
+   password-reset codes; 09 adds encrypted multi-provider API keys; 10 adds the failed-login counter.
 4. Check: in Object Explorer, right-click **Databases → Refresh**. Open **Legatus → Tables**.
    You should see the 23 relational tables plus one vector-cache table on SQL Server 2016+
    (`MemoryEmbeddingsJson` on SQL Server 2016–2022 or `MemoryEmbeddings` on 2025+), including
@@ -64,8 +65,8 @@ dotnet --list-sdks
    `dbo.ProviderApiKeys`, `dbo.ProviderApiKeyEntries`, `dbo.AdminAuditLog`, …).
 
 > **Upgrading an older database?** Run `04_email_codes_and_faster_saves.sql`,
-> `05_vector_memory.sql`, `06_admin_controls.sql`, `07_manual_billing.sql`, and
-> `08_password_reset.sql`, and `09_multi_provider_keys.sql`.
+> `05_vector_memory.sql`, `06_admin_controls.sql`, `07_manual_billing.sql`,
+> `08_password_reset.sql`, `09_multi_provider_keys.sql`, and `10_login_lockout.sql`.
 > It adds what is missing and keeps all data. Existing accounts count as already verified.
 
 Prefer the command line? `sqlcmd` works too (run from the repo folder):
@@ -80,6 +81,7 @@ sqlcmd -S localhost -E -C -I -i database\06_admin_controls.sql
 sqlcmd -S localhost -E -C -I -i database\07_manual_billing.sql
 sqlcmd -S localhost -E -C -I -i database\08_password_reset.sql
 sqlcmd -S localhost -E -C -I -i database\09_multi_provider_keys.sql
+sqlcmd -S localhost -E -C -I -i database\10_login_lockout.sql
 ```
 
 (`-E` = Windows login, `-C` = trust the server certificate, `-I` = `QUOTED_IDENTIFIER ON`,
@@ -88,7 +90,7 @@ which the filtered index needs — the scripts also set it themselves. Use
 
 > Running `02_tables.sql` a second time fails with "There is already an object named 'Users'".
 > That is expected: it creates tables and does not drop them. `01`, `03`, `04`, `05`, `06`,
-> `07`, `08`, and `09` are safe to run again.
+> `07`, `08`, `09`, and `10` are safe to run again.
 
 ### Admin dashboard
 
@@ -97,8 +99,11 @@ The admin account is the email configured as `Admin:Email` in
 verified account, then open **Admin** in the sidebar. The server checks this allow-list on every
 admin API request; hiding the link is not the security control.
 
-The dashboard can search users, assign **Free / Pro / Ultra**, review manual payment screenshots
-in **Payments**, suspend/reactivate accounts, review AI calls, and manage shared provider keys.
+The dashboard can search users, assign **Free / Pro / Ultra**, review blocked logins in
+**Blocked users**, approve a user to unblock the account or keep it blocked, review manual
+payment screenshots in **Payments**, suspend/reactivate accounts, review AI calls, and manage
+shared provider keys. The sign-in page warns after the 12th incorrect password; the 13th
+blocks the account until an admin approves access.
 Approved payment requests activate the requested plan; rejected requests leave the plan unchanged.
 Daily AI reply-request limits are **25 / 1,000 /
 unlimited**; each `/api/ai/complete` request counts once, including a request that later fails.

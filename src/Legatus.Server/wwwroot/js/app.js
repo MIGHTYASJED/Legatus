@@ -286,7 +286,7 @@ function renderAuth(mode){
     <form id="aForm" novalidate>
       ${up?`<div class="field"><div class="label">Full name</div><input class="input" id="fName" autocomplete="name" value="${esc(S.user.name||'')}"></div>`:''}
       <div class="field"><div class="label">Email</div><input class="input" id="fEmail" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(S.user.email||'')}"><div class="err hidden" id="eErr">Enter a valid email.</div></div>
-      <div class="field"><div class="label">Password ${up?'':'<a href="#login" id="forgot">Forgot password?</a>'}</div><div class="pw"><input class="input" id="fPw" type="password" autocomplete="${up?'new-password':'current-password'}"><button type="button" class="ibtn eye" id="eye" aria-label="Show password">${ic(I.eye)}</button></div>
+      <div class="field"><div class="label">Password ${up?'':'<a href="#login" id="forgot">Forgot password?</a>'}</div>${up?'':'<div class="lockout-warning hidden" id="lockoutWarning" role="alert" aria-live="polite"></div>'}<div class="pw"><input class="input" id="fPw" type="password" autocomplete="${up?'new-password':'current-password'}"><button type="button" class="ibtn eye" id="eye" aria-label="Show password">${ic(I.eye)}</button></div>
         ${up?'<div class="rules"><span id="r8">8+ characters</span><span id="rn">One number</span></div>':''}<div class="err hidden" id="pErr">Email or password is incorrect.</div></div>
       ${up?'':`<label class="chk"><span class="check on" id="keep">${ic(I.check)}</span>Keep me signed in</label>`}
       <button class="btn pri lg" id="aSubmit" style="width:100%" ${up?'disabled':''}>${up?'Create account':'Sign in'}</button>
@@ -487,6 +487,13 @@ async function renderAdmin(tab='users',search=''){
           <td><button class="btn" data-evidence="${r.requestId}">View screenshot</button></td>
           <td class="admin-actions"><button class="btn pri" data-review="${r.requestId}" data-approved="true">Approve</button><button class="btn danger" data-review="${r.requestId}" data-approved="false">Reject</button></td></tr>`).join('')}
         ${requests.length?'':'<tr><td colspan="6" class="admin-empty">No payment requests waiting for review.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='blocked'){
+      const users=await adminRequest('/api/admin/blocked-users');
+      content=`<div class="admin-section-head"><div><h2>Blocked users</h2><p>Review accounts blocked after 13 incorrect password attempts.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Failed attempts</th><th>Status</th><th>Decision</th></tr></thead><tbody>
+        ${users.map(u=>`<tr><td><strong>${esc(u.fullName)}</strong><small>${esc(u.email)}</small></td><td>${u.failedLoginAttempts}</td><td><span class="admin-status suspended">Blocked</span></td>
+          <td class="admin-actions"><button class="btn pri" data-lockout-review="${u.userId}" data-approved="true">${ic(I.check)}Approve &amp; unblock</button><button class="btn danger" data-lockout-review="${u.userId}" data-approved="false">${ic(I.x)}Keep blocked</button></td></tr>`).join('')}
+        ${users.length?'':'<tr><td colspan="4" class="admin-empty">No accounts are waiting for review.</td></tr>'}</tbody></table></div>`;
     }else if(tab==='usage'){
       const usage=await adminRequest('/api/admin/usage?days=30');
       content=`<div class="admin-section-head"><div><h2>AI provider calls</h2><p>Latest 200 provider attempts, including fallback attempts.</p></div></div>
@@ -519,7 +526,7 @@ async function renderAdmin(tab='users',search=''){
         <div class="admin-stat"><span>Sign-ups today</span><strong>${summary.signupsToday}</strong></div>
         <div class="admin-stat"><span>AI requests today</span><strong>${summary.aiRequestsToday}</strong></div>
       </div>
-      <div class="admin-tabs">${[['users','Users'],['billing','Payments'],['usage','Usage'],['keys','AI keys'],['audit','Audit log']].map(([key,label])=>`<button class="btn ${tab===key?'pri':''}" data-admin-tab="${key}">${label}</button>`).join('')}</div>
+      <div class="admin-tabs">${[['users','Users'],['blocked','Blocked users'],['billing','Payments'],['usage','Usage'],['keys','AI keys'],['audit','Audit log']].map(([key,label])=>`<button class="btn ${tab===key?'pri':''}" data-admin-tab="${key}">${label}</button>`).join('')}</div>
       <section class="admin-panel">${content}</section></div></div>`;
 
     m.onclick=async e=>{
@@ -540,6 +547,16 @@ async function renderAdmin(tab='users',search=''){
           await adminRequest(`/api/admin/billing/requests/${requestId}`,'PUT',{approved,note});
           toast(approved?'Payment approved and plan activated':'Payment request rejected');
           await renderAdmin('billing',search);
+        }catch(error){toast(error.message)}
+        return;
+      }
+      const lockoutButton=e.target.closest('[data-lockout-review]');
+      if(lockoutButton){
+        const userId=lockoutButton.dataset.lockoutReview,approved=lockoutButton.dataset.approved==='true';
+        try{
+          await adminRequest(`/api/admin/blocked-users/${userId}`,'PUT',{approved});
+          toast(approved?'Account approved and unblocked':'Account remains blocked');
+          await renderAdmin('blocked',search);
         }catch(error){toast(error.message)}
         return;
       }

@@ -6,6 +6,7 @@ namespace Legatus.Server;
 
 public sealed record SetPlanRequest(string? Plan);
 public sealed record SetSuspensionRequest(bool Suspended);
+public sealed record ReviewLoginLockoutRequest(bool Approved);
 public sealed record SetProviderKeyRequest(string? ApiKey);
 
 public static class AdminEndpoints
@@ -41,6 +42,35 @@ public static class AdminEndpoints
             }
 
             return Results.Json(await admin.FindUsersAsync((q ?? "").Trim(), cancellationToken: http.RequestAborted));
+        });
+
+        group.MapGet("/blocked-users", async (
+            HttpContext http, IConfiguration configuration, AdminRepository admin) =>
+        {
+            if (!AdminAccess.IsAdmin(http.User, configuration))
+            {
+                return Results.Forbid();
+            }
+
+            return Results.Json(await admin.GetBlockedUsersAsync(http.RequestAborted));
+        });
+
+        group.MapPut("/blocked-users/{userId:int}", async (
+            int userId, ReviewLoginLockoutRequest request, HttpContext http,
+            IConfiguration configuration, AdminRepository admin) =>
+        {
+            if (!AdminAccess.IsAdmin(http.User, configuration))
+            {
+                return Results.Forbid();
+            }
+            if (userId < 1)
+            {
+                return ApiError.Create(StatusCodes.Status400BadRequest, "invalid_user", "Choose a valid user.");
+            }
+
+            bool reviewed = await admin.ReviewLoginLockoutAsync(
+                http.User.GetUserId(), userId, request.Approved, http.RequestAborted);
+            return reviewed ? Results.NoContent() : Results.NotFound();
         });
 
         group.MapPut("/users/{userId:int}/plan", async (

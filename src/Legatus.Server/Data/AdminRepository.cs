@@ -15,6 +15,8 @@ public sealed record AdminUserRow(
     int UsedToday,
     int DailyLimit);
 
+public sealed record BlockedUserRow(int UserId, string Email, string FullName, int FailedLoginAttempts);
+
 public sealed record AdminUsageRow(
     string Email,
     string Provider,
@@ -105,6 +107,64 @@ public sealed class AdminRepository
         return users;
     }
 
+    public async Task<IReadOnlyList<BlockedUserRow>> GetBlockedUsersAsync(CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = await _database.OpenAsync(cancellationToken);
+        await using var command = Database.Command(connection, null, """
+            SELECT UserId, Email, FullName, FailedLoginAttempts
+            FROM dbo.Users
+            WHERE IsSuspended = 1 AND FailedLoginAttempts >= @MaxAttempts
+            ORDER BY UserId DESC
+            """,
+            ("@MaxAttempts", UserRepository.MaxFailedLoginAttempts));
+
+        var users = new List<BlockedUserRow>();
+        await using SqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            users.Add(new BlockedUserRow(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt32(3)));
+        }
+
+        return users;
+    }
+
+    public async Task<bool> ReviewLoginLockoutAsync(
+        int actorUserId, int targetUserId, bool approved, CancellationToken cancellationToken = default)
+    {
+        await using SqlConnection connection = await _database.OpenAsync(cancellationToken);
+        await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
+        await using var command = Database.Command(connection, transaction, """
+            IF NOT EXISTS
+            (
+                SELECT 1 FROM dbo.Users WITH (UPDLOCK, SERIALIZABLE)
+                WHERE UserId = @UserId AND IsSuspended = 1 AND FailedLoginAttempts >= @MaxAttempts
+            )
+                RETURN;
+
+            IF @Approved = 1
+                UPDATE dbo.Users
+                SET IsSuspended = 0, FailedLoginAttempts = 0
+                WHERE UserId = @UserId;
+
+            INSERT INTO dbo.AdminAuditLog (ActorUserId, TargetUserId, Action, Details)
+            VALUES (@ActorUserId, @UserId,
+                    CASE WHEN @Approved = 1 THEN N'login_lockout_approved' ELSE N'login_lockout_kept' END,
+                    NULL);
+            SELECT 1;
+            """,
+            ("@UserId", targetUserId),
+            ("@MaxAttempts", UserRepository.MaxFailedLoginAttempts),
+            ("@Approved", approved),
+            ("@ActorUserId", actorUserId));
+        bool reviewed = await command.ExecuteScalarAsync(cancellationToken) is int result && result == 1;
+        await transaction.CommitAsync(cancellationToken);
+        return reviewed;
+    }
+
     public async Task<bool> SetPlanAsync(
         int actorUserId, int targetUserId, string planName, CancellationToken cancellationToken = default)
     {
@@ -136,7 +196,10 @@ public sealed class AdminRepository
         await using SqlTransaction transaction = (SqlTransaction)await connection.BeginTransactionAsync(cancellationToken);
 
         await using var command = Database.Command(connection, transaction, """
-            UPDATE dbo.Users SET IsSuspended = @Suspended WHERE UserId = @UserId;
+            UPDATE dbo.Users
+            SET IsSuspended = @Suspended,
+                FailedLoginAttempts = CASE WHEN @Suspended = 0 THEN 0 ELSE FailedLoginAttempts END
+            WHERE UserId = @UserId;
             IF @@ROWCOUNT = 0 RETURN;
 
             INSERT INTO dbo.AdminAuditLog (ActorUserId, TargetUserId, Action, Details)
