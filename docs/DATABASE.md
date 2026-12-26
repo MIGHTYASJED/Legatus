@@ -1,6 +1,6 @@
 # The database
 
-Database name: **`Legatus`** (SQL Server). Created by five scripts in `database/`:
+Database name: **`Legatus`** (SQL Server). Created and updated by nine scripts in `database/`:
 
 | Script | Creates |
 |---|---|
@@ -8,9 +8,20 @@ Database name: **`Legatus`** (SQL Server). Created by five scripts in `database/
 | `02_tables.sql` | 17 tables, keys, constraints, 2 indexes |
 | `03_triggers_procedures_views.sql` | 1 trigger, 2 stored procedures, 2 views |
 | `04_email_codes_and_faster_saves.sql` | `Users.EmailVerifiedAt`, table `EmailCodes`, procedure `usp_SaveEmailCode`, a `RowHash` column on `Agents`, `Projects`, `Chats`, `Messages`, and indexes on the foreign keys `ChatAgents.AgentId`, `ProjectRoster.AgentId`, `UserDefaultRoster.AgentId`, `Chats.ProjectId`. Safe to run again; it only adds what is missing, so it also upgrades an older database. |
+| `05_vector_memory.sql` | `MemoryEmbeddingsJson` on SQL Server 2016–2022, or native `MemoryEmbeddings` on SQL Server 2025+. SQL Server versions older than 2016 skip vector caching. |
+| `06_admin_controls.sql` | `Users.IsSuspended`, tables `UserDailyUsage`, `ProviderApiKeys`, `AdminAuditLog`, and procedure `usp_TryConsumeDailyUsage`. Safe to run again. |
+| `07_manual_billing.sql` | `BillingRequests` for paid-plan requests and screenshot evidence, with one pending request per user. Safe to run again. |
+| `08_password_reset.sql` | `PasswordResetCodes` for hashed, expiring password-reset codes. Safe to run again. |
+| `09_multi_provider_keys.sql` | `ProviderApiKeyEntries` for encrypted, appendable provider keys. It preserves any legacy `ProviderApiKeys` row and is safe to run again. |
 
-In total: **19 tables, 1 trigger, 3 stored procedures, 2 views** (the 19th,
-`MemoryEmbeddings`, comes from script 05 and needs SQL Server 2025).
+In total: **25 tables, 1 trigger, 4 stored procedures, 2 views** on SQL Server 2016+
+(23 tables on older versions without vector caching).
+
+Run `09_multi_provider_keys.sql` after `06_admin_controls.sql`. Legacy protected keys are
+copied without decrypting them in SQL Server; on server startup the key vault decrypts
+each migrated value and replaces its temporary fingerprint with the SHA-256 fingerprint
+of the raw key. Undecryptable legacy entries are skipped at runtime rather than stopping
+the server.
 
 Scripts 02, 03 and 04 start with `SET ANSI_NULLS ON; SET QUOTED_IDENTIFIER ON;`. A filtered
 index can only be created (and used by INSERT/UPDATE) with these settings on, and
@@ -129,7 +140,8 @@ In words:
 | `Email` | NVARCHAR(256) | NOT NULL, **UNIQUE** (`UQ_Users_Email`) | Always saved trimmed and lower-case. |
 | `FullName` | NVARCHAR(400) | NOT NULL | Display name. Can be changed in Settings. |
 | `PasswordHash` | NVARCHAR(200) | NOT NULL | `pbkdf2$100000$<salt>$<hash>`. Never the password itself. Accounts made with Google store `google`, which no password matches. |
-| `PlanName` | NVARCHAR(20) | NOT NULL, default `'Free'` | Shown under your name. No payments yet. |
+| `PlanName` | NVARCHAR(20) | NOT NULL, default `'Free'` | Shown under your name; approved payment requests set Pro or Ultra. |
+| `IsSuspended` | BIT | NOT NULL, default 0 (script 06) | Suspended accounts cannot sign in or use the API. |
 | `CreatedAt` | DATETIME2(0) | default `SYSUTCDATETIME()` | Sign-up time (UTC). |
 | `LastLoginAt` | DATETIME2(0) | NULL | Last successful sign-in (UTC). |
 | `EmailVerifiedAt` | DATETIME2(0) | NULL (added by script 04) | When the 6-digit code was typed (or Google sign-in). **NULL = not verified**: the account can't sign in yet. |

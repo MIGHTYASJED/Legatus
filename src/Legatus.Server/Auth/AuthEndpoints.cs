@@ -25,9 +25,9 @@ public static class AuthEndpoints
 
     public static void Map(WebApplication app)
     {
-        // Everything that checks a password or a code is rate limited (see Program.cs); sign-out never is.
+        // Sign-up, verification and reset flows are rate limited (see Program.cs); sign-in uses account lockout.
         app.MapPost("/api/auth/signup", SignUpAsync).RequireRateLimiting("auth");
-        app.MapPost("/api/auth/login", SignInAsync).RequireRateLimiting("auth");
+        app.MapPost("/api/auth/login", SignInAsync);
         app.MapPost("/api/auth/verify", VerifyAsync).RequireRateLimiting("auth");
         app.MapPost("/api/auth/resend", ResendAsync).RequireRateLimiting("auth");
         app.MapPost("/api/auth/logout", async (HttpContext http) =>
@@ -87,9 +87,26 @@ public static class AuthEndpoints
         string email = (request.Email ?? "").Trim().ToLowerInvariant();
         UserRecord? user = await users.FindByEmailAsync(email);
 
+        if (user?.IsSuspended == true)
+        {
+            return ApiError.Create(
+                StatusCodes.Status403Forbidden,
+                "account_suspended",
+                user.FailedLoginAttempts >= UserRepository.MaxFailedLoginAttempts
+                    ? "This account is blocked after too many incorrect passwords. An administrator must approve access."
+                    : "This account has been suspended. Contact the administrator.");
+        }
+
         if (user is null || !hasher.Verify(request.Password ?? "", user.PasswordHash))
         {
-            return ApiError.Create(StatusCodes.Status401Unauthorized, "wrong_password", "Email or password is incorrect.");
+            return ApiError.Create(
+                StatusCodes.Status401Unauthorized,
+                "wrong_password",
+                "Email or password is incorrect. If you created this account with Google, sign in with Google first, then set a password from your profile menu → Settings.");
+        }
+        if (user.IsSuspended)
+        {
+            return ApiError.Create(StatusCodes.Status403Forbidden, "account_suspended", "This account has been suspended. Contact the administrator.");
         }
 
         if (!user.EmailVerified)

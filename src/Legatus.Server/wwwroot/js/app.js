@@ -252,7 +252,7 @@ function renderAuth(mode){
     <form id="aForm" novalidate>
       ${up?`<div class="field"><div class="label">Full name</div><input class="input" id="fName" autocomplete="name" value="${esc(S.user.name||'')}"></div>`:''}
       <div class="field"><div class="label">Email</div><input class="input" id="fEmail" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(S.user.email||'')}"><div class="err hidden" id="eErr">Enter a valid email.</div></div>
-      <div class="field"><div class="label">Password ${up?'':'<a href="#login" id="forgot">Forgot password?</a>'}</div><div class="pw"><input class="input" id="fPw" type="password" autocomplete="${up?'new-password':'current-password'}"><button type="button" class="ibtn eye" id="eye" aria-label="Show password">${ic(I.eye)}</button></div>
+      <div class="field"><div class="label">Password ${up?'':'<a href="#login" id="forgot">Forgot password?</a>'}</div>${up?'':'<div class="lockout-warning hidden" id="lockoutWarning" role="alert" aria-live="polite"></div>'}<div class="pw"><input class="input" id="fPw" type="password" autocomplete="${up?'new-password':'current-password'}"><button type="button" class="ibtn eye" id="eye" aria-label="Show password">${ic(I.eye)}</button></div>
         ${up?'<div class="rules"><span id="r8">8+ characters</span><span id="rn">One number</span></div>':''}<div class="err hidden" id="pErr">Email or password is incorrect.</div></div>
       ${up?'':`<label class="chk"><span class="check on" id="keep">${ic(I.check)}</span>Keep me signed in</label>`}
       <button class="btn pri lg" id="aSubmit" style="width:100%" ${up?'disabled':''}>${up?'Create account':'Sign in'}</button>
@@ -339,8 +339,222 @@ $('#searchBtn').onclick=openSearch;
 $('#collapseBtn').onclick=()=>{$('#app').classList.toggle('collapsed');renderChatHeader()};
 $('#mscrim').onclick=()=>$('#app').classList.remove('navopen');
 $('#brandBtn').onclick=e=>{const b=e.currentTarget;openPop(b,`<div class="ph">Product name — try one</div>${NAMES.map(n=>`<button class="opt" data-nm="${n[0]}"><span style="min-width:0"><b style="font-weight:600;font-family:var(--serif);font-size:16px">${n[0]}</b><span class="desc">${esc(n[1])}</span></span>${n[0]===S.brand?`<span class="r">${ic(I.check)}</span>`:''}</button>`).join('')}`,{w:300}).onclick=ev=>{const o=ev.target.closest('[data-nm]');if(o){setBrand(o.dataset.nm);closePop();toast('Now called '+o.dataset.nm)}}};
-function renderUser(){const n=S.user.name||'You';$('#uName').textContent=n;$('#uAv').textContent=n.split(' ').map(x=>x[0]).join('').slice(0,2).toUpperCase();$('#uPlan').textContent=S.user.plan+' plan'}
-$('#userBtn').onclick=e=>{const b=e.currentTarget;openPop(b,`<div class="ph">${esc(S.user.email||S.user.name)}</div>
+function planRules(){
+  const plan=String(S.user.plan||'Free').toLowerCase();
+  return plan==='ultra'?{name:'Ultra',dailyLimit:0,maxCouncilAgents:Infinity,maxDebateRounds:5}
+    :plan==='pro'?{name:'Pro',dailyLimit:1000,maxCouncilAgents:Infinity,maxDebateRounds:5}
+      :{name:'Free',dailyLimit:25,maxCouncilAgents:3,maxDebateRounds:2};
+}
+function councilAgentCount(ids){return ids.filter(id=>!A(id)?.mod).length}
+function canAddCouncilAgent(ids){
+  const limit=planRules().maxCouncilAgents;
+  if(councilAgentCount(ids)<limit)return true;
+  toast(`${planRules().name} allows ${limit} agents plus the Moderator. Upgrade the plan to add more.`);
+  return false;
+}
+function renderUser(){
+  const n=S.user.name?.trim()||'User',usage=S.user.usage,plan=planRules();
+  $('#uName').textContent=n;
+  $('#uAv').textContent=n.split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();
+  $('#uPlan').textContent=usage
+    ? `${plan.name} · ${usage.usedToday}/${usage.dailyLimit||'∞'} replies today`
+    : `${plan.name} plan`;
+}
+async function adminRequest(url,method='GET',body=null){
+  const res=await fetch(url,{
+    method,
+    headers:body?{'Content-Type':'application/json'}:undefined,
+    body:body?JSON.stringify(body):undefined
+  });
+  if(res.status===401){location.replace('#login');location.reload();throw new Error('Your session ended. Sign in again.')}
+  if(res.status===403){S.user.isAdmin=false;renderSide();go('new');throw new Error('Admin access is not available for this account.')}
+  if(!res.ok){
+    const data=await res.json().catch(()=>({}));
+    throw new Error(data.message||`Admin request failed (${res.status}).`);
+  }
+  return res.status===204?null:res.json();
+}
+async function billingRequest(url,method='GET',body=null){
+  const res=await fetch(url,{method,body});
+  if(res.status===401){location.replace('#login');location.reload();throw new Error('Your session ended. Sign in again.')}
+  if(!res.ok){
+    const data=await res.json().catch(()=>({}));
+    throw new Error(data.message||`Billing request failed (${res.status}).`);
+  }
+  return res.status===204?null:res.json();
+}
+async function renderBilling(){
+  const m=$('#main');
+  m.innerHTML=pageTop('Plan & billing')+`<div class="page billing-page"><div class="pg"><div class="pg-h"><div><h1>Plan & billing</h1><p>Choose a plan, make a manual bank payment, then submit its screenshot for review.</p></div></div><div class="admin-error">Loading billing details…</div></div></div>`;
+  try{
+    const billing=await billingRequest('/api/billing');
+    S.user.plan=billing.usage.plan;S.user.usage=billing.usage;renderUser();save();
+    const pending=billing.requests.find(r=>r.status==='Pending');
+    m.innerHTML=pageTop('Plan & billing')+`<div class="page billing-page"><div class="pg">
+      <div class="pg-h"><div><h1>Plan & billing</h1><p>Your current plan is <strong>${esc(billing.usage.plan)}</strong>. Paid plans are activated after an admin reviews your payment screenshot.</p></div></div>
+      <div class="billing-layout">
+        <section class="billing-card">
+          <h2>Request a plan</h2><p class="billing-copy">Send the payment to the account shown, then attach the transaction screenshot below.</p>
+          <form id="billingForm">
+            <div class="field"><label class="label" for="billingPlan">Choose a plan</label><select class="input" id="billingPlan" name="plan"><option value="Pro">Pro · Rs 2,250 / month</option><option value="Ultra">Ultra · Rs 6,750 / month</option></select></div>
+            <div class="field"><label class="label" for="billingReference">Transaction reference <span class="r">(optional)</span></label><input class="input" id="billingReference" name="transactionReference" maxlength="100" placeholder="Reference or transaction ID"></div>
+            <div class="field"><label class="label" for="billingEvidence">Payment screenshot</label><input class="input billing-file" id="billingEvidence" name="evidence" type="file" accept="image/png,image/jpeg,image/webp" required><div class="hint">PNG, JPEG or WebP · maximum 5 MB</div></div>
+            ${pending?`<div class="billing-pending"><strong>Payment request pending</strong><span>Your ${esc(pending.planName)} request was submitted ${new Date(pending.createdAt).toLocaleString()}. Wait for admin review before submitting another.</span></div>`:`<button class="btn pri" id="billingSubmit" type="submit">Submit payment for review</button>`}
+          </form>
+        </section>
+        <aside class="billing-instructions"><div class="eyebrow">Payment details</div><h2>${esc(billing.paymentMethod)}</h2><p>Transfer your selected plan's monthly amount to this bank account:</p><div class="billing-account">${esc(billing.bankAccountNumber)}</div><p>Keep the transaction screenshot. Your plan stays unchanged until the payment is approved.</p></aside>
+      </div>
+      <section class="billing-history"><h2>Payment requests</h2>
+        ${billing.requests.length?billing.requests.map(r=>`<div class="billing-request"><div><strong>${esc(r.planName)} · ${esc(r.status)}</strong><span>${new Date(r.createdAt).toLocaleString()}${r.transactionReference?` · Ref: ${esc(r.transactionReference)}`:''}</span>${r.adminNote?`<small>${esc(r.adminNote)}</small>`:''}</div><span class="admin-status ${r.status==='Approved'?'active':r.status==='Pending'?'pending':'suspended'}">${esc(r.status)}</span></div>`).join(''):'<p class="billing-copy">No payment requests yet.</p>'}
+      </section>
+    </div></div>`;
+    m.onsubmit=async e=>{
+      if(e.target.id!=='billingForm')return;
+      e.preventDefault();
+      const file=$('#billingEvidence').files[0];
+      if(!file)return toast('Choose your payment screenshot first.');
+      if(file.size>5*1024*1024)return toast('The screenshot must be 5 MB or smaller.');
+      const button=$('#billingSubmit');button.disabled=true;button.textContent='Submitting…';
+      try{
+        const form=new FormData(e.target);
+        await billingRequest('/api/billing/requests','POST',form);
+        toast('Payment screenshot sent for review');await renderBilling();
+      }catch(error){toast(error.message);button.disabled=false;button.textContent='Submit payment for review'}
+    };
+  }catch(error){
+    m.innerHTML=pageTop('Plan & billing')+`<div class="page billing-page"><div class="pg"><h1>Plan & billing</h1><div class="admin-error">${esc(error.message||'Could not load billing details.')}</div></div></div>`;
+  }
+}
+async function renderAdmin(tab='users',search=''){
+  renderSide();
+  const m=$('#main');
+  m.innerHTML=pageTop('Admin')+`<div class="page admin-page"><div class="pg"><div class="pg-h"><div><h1>Admin</h1><p>Manage accounts, plans, usage and server AI providers.</p></div></div><div class="admin-error">Loading admin data…</div></div>`;
+  try{
+    const summary=await adminRequest('/api/admin/summary');
+    let content='';
+    if(tab==='users'){
+      const users=await adminRequest('/api/admin/users?q='+encodeURIComponent(search));
+      content=`<form class="admin-search" id="adminSearch"><input class="input" id="adminSearchText" value="${esc(search)}" placeholder="Search name or email"><button class="btn" type="submit">${ic(I.search)}Search</button></form>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Plan</th><th>AI replies today</th><th>Joined / last login</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${users.map(u=>`<tr><td><strong>${esc(u.fullName)}</strong><small>${esc(u.email)}</small></td>
+          <td><select class="input admin-plan" data-plan="${u.userId}">${['Free','Pro','Ultra'].map(p=>`<option ${p===u.plan?'selected':''}>${p}</option>`).join('')}</select></td>
+          <td>${u.usedToday} / ${u.dailyLimit||'∞'}</td>
+          <td>${new Date(u.createdAt).toLocaleDateString()}<small>Last login: ${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'Never'}</small></td>
+          <td><span class="admin-status ${u.isSuspended?'suspended':'active'}">${u.isSuspended?'Suspended':'Active'}</span></td>
+          <td class="admin-actions"><button class="btn" data-save-plan="${u.userId}">Save plan</button><button class="btn ${u.isSuspended?'':'danger'}" data-suspend="${u.userId}" data-value="${!u.isSuspended}">${u.isSuspended?'Reactivate':'Suspend'}</button></td></tr>`).join('')}
+        ${users.length?'':'<tr><td colspan="6" class="admin-empty">No matching users.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='billing'){
+      const requests=await adminRequest('/api/admin/billing/requests');
+      content=`<div class="admin-section-head"><div><h2>Pending payment requests</h2><p>Inspect each screenshot before approving or rejecting the requested plan.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Plan</th><th>Transaction reference</th><th>Submitted</th><th>Evidence</th><th>Decision</th></tr></thead><tbody>
+        ${requests.map(r=>`<tr><td><strong>${esc(r.fullName)}</strong><small>${esc(r.email)}</small></td><td>${esc(r.planName)}</td><td>${esc(r.transactionReference||'—')}</td><td>${new Date(r.createdAt).toLocaleString()}</td>
+          <td><button class="btn" data-evidence="${r.requestId}">View screenshot</button></td>
+          <td class="admin-actions"><button class="btn pri" data-review="${r.requestId}" data-approved="true">Approve</button><button class="btn danger" data-review="${r.requestId}" data-approved="false">Reject</button></td></tr>`).join('')}
+        ${requests.length?'':'<tr><td colspan="6" class="admin-empty">No payment requests waiting for review.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='usage'){
+      const usage=await adminRequest('/api/admin/usage?days=30');
+      content=`<div class="admin-section-head"><div><h2>AI provider calls</h2><p>Latest 200 provider attempts, including fallback attempts.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>User</th><th>Provider / model</th><th>Tier</th><th>Result</th><th>Duration</th><th>Time (UTC)</th></tr></thead><tbody>
+        ${usage.map(u=>`<tr><td>${esc(u.email)}</td><td>${esc(u.provider)}<small>${esc(u.model)}</small></td><td>${esc(u.tier)}</td><td><span class="admin-status ${u.succeeded?'active':'suspended'}">${u.succeeded?'Succeeded':'Failed'}</span></td><td>${u.durationMs} ms</td><td>${new Date(u.calledAt).toLocaleString()}</td></tr>`).join('')}
+        ${usage.length?'':'<tr><td colspan="6" class="admin-empty">No AI calls in this period.</td></tr>'}</tbody></table></div>`;
+    }else if(tab==='keys'){
+      const providers=await adminRequest('/api/admin/providers');
+      content=`<div class="admin-section-head"><div><h2>AI provider keys</h2><p>Keys are encrypted at rest. The server never returns saved key values.</p></div></div>
+        <div class="admin-provider-grid">${providers.map(p=>`<section class="admin-provider"><div class="admin-provider-head"><h3>${esc(p.provider)}</h3><span class="admin-status ${p.configured?'active':'suspended'}">${p.configured?`Configured${p.keyCount?` (${p.keyCount} keys)`:' (server key)'}`:'Not configured'}</span></div>
+          <div class="admin-provider-keys">${p.keys.length?p.keys.map((key,index)=>`<div class="admin-provider-key"><span>Key #${index+1}: ${esc(key.maskedPreview)}</span><button class="btn danger" data-remove-key="${key.keyId}" data-provider="${esc(p.provider)}">Remove</button></div>`).join(''):'<p>No admin-saved keys.</p>'}</div>
+          <label class="label" for="key-${esc(p.provider)}">Add one API key</label><input class="input" type="password" id="key-${esc(p.provider)}" autocomplete="new-password" placeholder="Paste one API key to add...">
+          <div class="admin-actions"><button class="btn pri" data-save-key="${esc(p.provider)}">Add Key</button><button class="btn danger" data-clear-key="${esc(p.provider)}" ${p.keyCount?'':'disabled'}>Clear all keys</button></div>
+          <div class="hint">Keys are tried in rotation. Clearing removes admin-saved keys; the server's app-settings key remains available as a fallback.</div></section>`).join('')}</div>
+        <div class="hint admin-key-note">Provider keys apply to everyone using this server. They are never exposed to regular users.</div>`;
+    }else{
+      const audit=await adminRequest('/api/admin/audit');
+      content=`<div class="admin-section-head"><div><h2>Admin activity</h2><p>Recent plan, account and provider-key changes.</p></div></div>
+        <div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Time (UTC)</th><th>Admin</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody>
+        ${audit.map(a=>`<tr><td>${new Date(a.createdAt).toLocaleString()}</td><td>${esc(a.actorEmail)}</td><td>${esc(a.action)}</td><td>${esc(a.targetEmail||'—')}</td><td>${esc(a.details||'—')}</td></tr>`).join('')}
+        ${audit.length?'':'<tr><td colspan="5" class="admin-empty">No admin activity yet.</td></tr>'}</tbody></table></div>`;
+    }
+
+    m.innerHTML=pageTop('Admin')+`<div class="page admin-page">
+      <div class="pg"><div class="pg-h"><div><h1>Admin</h1><p>Signed in as ${esc(S.user.email)}. Manual payment requests are reviewed here; user deletion is disabled.</p></div></div>
+      <div class="admin-stats">
+        <div class="admin-stat"><span>Users</span><strong>${summary.users}</strong></div>
+        <div class="admin-stat"><span>Active</span><strong>${summary.activeUsers}</strong></div>
+        <div class="admin-stat"><span>Suspended</span><strong>${summary.suspendedUsers}</strong></div>
+        <div class="admin-stat"><span>Sign-ups today</span><strong>${summary.signupsToday}</strong></div>
+        <div class="admin-stat"><span>AI requests today</span><strong>${summary.aiRequestsToday}</strong></div>
+      </div>
+      <div class="admin-tabs">${[['users','Users'],['billing','Payments'],['usage','Usage'],['keys','AI keys'],['audit','Audit log']].map(([key,label])=>`<button class="btn ${tab===key?'pri':''}" data-admin-tab="${key}">${label}</button>`).join('')}</div>
+      <section class="admin-panel">${content}</section></div></div>`;
+
+    m.onclick=async e=>{
+      const tabButton=e.target.closest('[data-admin-tab]');
+      if(tabButton)return renderAdmin(tabButton.dataset.adminTab,search);
+      const evidenceButton=e.target.closest('[data-evidence]');
+      if(evidenceButton){
+        const imageModal=modal(`<div class="mh"><h2>Payment screenshot</h2><p>Review the evidence before deciding.</p></div><img class="billing-evidence-preview" src="/api/admin/billing/requests/${evidenceButton.dataset.evidence}/evidence" alt="Uploaded payment screenshot"><div class="mf"><button class="btn" data-close-evidence>Close</button></div>`,'evidence-modal');
+        imageModal.querySelector('[data-close-evidence]').onclick=closeModal;
+        return;
+      }
+      const reviewButton=e.target.closest('[data-review]');
+      if(reviewButton){
+        const requestId=reviewButton.dataset.review,approved=reviewButton.dataset.approved==='true';
+        const note=approved?null:prompt('Optional reason for rejecting this payment screenshot:');
+        if(!approved&&note===null)return;
+        try{
+          await adminRequest(`/api/admin/billing/requests/${requestId}`,'PUT',{approved,note});
+          toast(approved?'Payment approved and plan activated':'Payment request rejected');
+          await renderAdmin('billing',search);
+        }catch(error){toast(error.message)}
+        return;
+      }
+      const planButton=e.target.closest('[data-save-plan]');
+      if(planButton){
+        const userId=planButton.dataset.savePlan;
+        const plan=m.querySelector(`[data-plan="${userId}"]`).value;
+        try{await adminRequest(`/api/admin/users/${userId}/plan`,'PUT',{plan});toast('User plan updated');await renderAdmin('users',search)}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const suspendButton=e.target.closest('[data-suspend]');
+      if(suspendButton){
+        const userId=suspendButton.dataset.suspend,suspended=suspendButton.dataset.value==='true';
+        try{await adminRequest(`/api/admin/users/${userId}/suspension`,'PUT',{suspended});toast(suspended?'User suspended':'User reactivated');await renderAdmin('users',search)}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const saveKey=e.target.closest('[data-save-key]');
+      if(saveKey){
+        const provider=saveKey.dataset.saveKey,key=$(`#key-${provider}`).value;
+        if(!key)return toast('Enter one API key.');
+        if(/[\s,]/.test(key))return toast('Enter one key only; spaces, commas and newlines are not allowed.');
+        try{await adminRequest(`/api/admin/providers/${encodeURIComponent(provider)}`,'PUT',{apiKey:key});toast(`${provider} key saved`);await renderAdmin('keys')}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const removeKey=e.target.closest('[data-remove-key]');
+      if(removeKey){
+        const provider=removeKey.dataset.provider,keyId=removeKey.dataset.removeKey;
+        if(!confirm(`Remove ${provider} key #${keyId}?`))return;
+        try{await adminRequest(`/api/admin/providers/${encodeURIComponent(provider)}/${keyId}`,'DELETE');toast(`${provider} key removed`);await renderAdmin('keys')}
+        catch(error){toast(error.message)}
+        return;
+      }
+      const clearKey=e.target.closest('[data-clear-key]');
+      if(clearKey){
+        const provider=clearKey.dataset.clearKey;
+        if(!confirm(`Clear all saved ${provider} keys?`))return;
+        try{await adminRequest(`/api/admin/providers/${encodeURIComponent(provider)}`,'DELETE');toast(`${provider} keys cleared`);await renderAdmin('keys')}
+        catch(error){toast(error.message)}
+      }
+    };
+    const searchForm=$('#adminSearch');
+    if(searchForm)searchForm.onsubmit=e=>{e.preventDefault();renderAdmin('users',$('#adminSearchText').value.trim())};
+  }catch(error){
+    m.innerHTML=pageTop('Admin')+`<div class="page admin-page"><div class="pg"><h1>Admin</h1><div class="admin-error">${esc(error.message||'Could not load admin data.')}</div></div></div>`;
+  }
+}
+$('#userBtn').onclick=e=>{const b=e.currentTarget;openPop(b,`<div class="ph">${esc(S.user.email||S.user.name||'User')}</div>
+  <button class="opt" data-u="billing">${ic(I.bolt)}Plan & billing</button>
   <button class="opt" data-u="settings">${ic(I.gear)}Settings</button>
   <button class="opt" data-u="theme">${ic(S.theme==='dark'?I.sun:I.moon)}${S.theme==='dark'?'Light mode':'Dark mode'}</button>
   <button class="opt" data-u="home">${ic(I.eye)}View the home page</button>
