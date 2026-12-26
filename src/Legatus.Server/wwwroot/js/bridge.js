@@ -296,10 +296,10 @@
         if (res.status === 401 && body.attempts === 12) {
           warning.textContent = 'Warning: 12th incorrect attempt. One more incorrect attempt will block your account and require admin approval.';
           warning.classList.remove('hidden');
-          byId('auth').classList.add('lockout-warning-active');
+          byId('auth').classList.add('auth-lockout-warning');
         } else if (body.code === 'account_locked' || body.code === 'account_suspended') {
           warning?.classList.add('hidden');
-          byId('auth').classList.remove('lockout-warning-active');
+          byId('auth').classList.remove('auth-lockout-warning');
         }
         fail(res.status === 429 ? 'Too many attempts. Wait a minute and try again.' : body.message || 'Something went wrong. Try again.');
         return;

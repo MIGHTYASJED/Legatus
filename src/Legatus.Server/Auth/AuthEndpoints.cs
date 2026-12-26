@@ -30,9 +30,9 @@ public static class AuthEndpoints
 
     public static void Map(WebApplication app)
     {
-        // Everything that checks a password or a code is rate limited (see Program.cs); sign-out never is.
+        // Sign-up, verification and reset flows are rate limited (see Program.cs); sign-in uses account lockout.
         app.MapPost("/api/auth/signup", SignUpAsync).RequireRateLimiting("auth");
-        app.MapPost("/api/auth/login", SignInAsync).RequireRateLimiting("auth");
+        app.MapPost("/api/auth/login", SignInAsync);
         app.MapPost("/api/auth/verify", VerifyAsync).RequireRateLimiting("auth");
         app.MapPost("/api/auth/resend", ResendAsync).RequireRateLimiting("auth");
         app.MapPost("/api/auth/password-reset/request", RequestPasswordResetAsync).RequireRateLimiting("auth");
