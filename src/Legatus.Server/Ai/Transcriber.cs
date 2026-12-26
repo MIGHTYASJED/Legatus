@@ -8,20 +8,16 @@ namespace Legatus.Server.Ai;
 public sealed class Transcriber
 {
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly IOptionsMonitor<AiOptions> _options;
-    private readonly ProviderKeyVault _keyVault;
+    private readonly GroqOptions _options;
 
-    public Transcriber(
-        IHttpClientFactory httpClientFactory, IOptionsMonitor<AiOptions> options, ProviderKeyVault keyVault)
+    public Transcriber(IHttpClientFactory httpClientFactory, IOptions<AiOptions> options)
     {
         _httpClientFactory = httpClientFactory;
-        _options = options;
-        _keyVault = keyVault;
+        _options = options.Value.Groq;
     }
 
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(_keyVault.ResolveApiKey("Groq", _options.CurrentValue.Groq.ApiKey))
-        && !string.IsNullOrWhiteSpace(_options.CurrentValue.Groq.TranscribeModel);
+        !string.IsNullOrWhiteSpace(_options.ApiKey) && !string.IsNullOrWhiteSpace(_options.TranscribeModel);
 
     public async Task<string> TranscribeAsync(IFormFile audio, CancellationToken cancellationToken)
     {
@@ -32,14 +28,13 @@ public sealed class Transcriber
             ? contentType
             : new MediaTypeHeaderValue("audio/webm");
         form.Add(file, "file", audio.FileName);
-        form.Add(new StringContent(_options.CurrentValue.Groq.TranscribeModel), "model");
+        form.Add(new StringContent(_options.TranscribeModel), "model");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/audio/transcriptions")
         {
             Content = form,
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue(
-            "Bearer", _keyVault.ResolveApiKey("Groq", _options.CurrentValue.Groq.ApiKey));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
 
         HttpClient client = _httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromMinutes(2);

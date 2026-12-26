@@ -4,8 +4,7 @@
       "commandName": "Project",
       "launchBrowser": false,
       "environmentVariables": {
-        "ASPNETCORE_ENVIRONMENT": "Development",
-        "DOTNET_ROLL_FORWARD": "Major"
+        "ASPNETCORE_ENVIRONMENT": "Development"
       }
     }
   }
