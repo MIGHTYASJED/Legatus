@@ -11,15 +11,14 @@ namespace Legatus.Server.Ai;
 /// </summary>
 public sealed class OpenRouterProvider : AiProviderBase
 {
-    public OpenRouterProvider(
-        IHttpClientFactory httpClientFactory, IOptionsMonitor<AiOptions> options, ProviderKeyVault keyVault)
-        : base(httpClientFactory, options, keyVault)
+    public OpenRouterProvider(IHttpClientFactory httpClientFactory, IOptions<AiOptions> options)
+        : base(httpClientFactory, options.Value.OpenRouter, options.Value.MaxTokens)
     {
     }
 
     public override string Name => "OpenRouter";
 
-    protected override HttpRequestMessage CreateRequest(string prompt, string model, string apiKey)
+    protected override HttpRequestMessage CreateRequest(string prompt, string model)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions")
         {
@@ -31,7 +30,7 @@ public sealed class OpenRouterProvider : AiProviderBase
                 messages = new[] { new { role = "user", content = prompt } },
             }),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
         request.Headers.Add("X-Title", "Legatus");   // the app name shown in the OpenRouter dashboard
         return request;
     }
