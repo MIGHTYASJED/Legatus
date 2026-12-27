@@ -70,11 +70,11 @@
     <div style="margin-top:26px"><div class="seg" id="curSeg"><button class="on" data-cur="pkr">PKR</button><button data-cur="usd">USD</button></div></div>
     <div class="pricing">
       <div class="plan"><div class="pn">Free</div><div class="pr" data-p="0">Rs 0<small> / month</small></div><div class="alt">Forever</div>
-        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>3 agents plus the Moderator</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>50 messages a day</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Debates up to 2 rounds</li></ul><a class="btn" href="#signup">Get started</a></div>
+        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>3 agents plus the Moderator</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>25 AI replies a day</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Debates up to 2 rounds</li></ul><a class="btn" href="#signup">Get started</a></div>
       <div class="plan hl"><div class="pn">Pro <span class="badge">Most popular</span></div><div class="pr" data-p="1">Rs 2,250<small> / month</small></div><div class="alt">Two months free when billed yearly</div>
-        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Unlimited agents</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>1,000 messages a day</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>5-round debates, file uploads</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Desktop control, with permission</li></ul><a class="btn pri" href="#signup">Start Pro</a></div>
+        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Unlimited agents</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>1,000 AI replies a day</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>5-round debates, file uploads</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Desktop control, with permission</li></ul><a class="btn pri" href="#signup">Start Pro</a></div>
       <div class="plan"><div class="pn">Ultra</div><div class="pr" data-p="2">Rs 6,750<small> / month</small></div><div class="alt">For teams of agents that work all day</div>
-        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Everything in Pro</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Top-tier models, priority speed</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Shared projects</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Full debate history export</li></ul><a class="btn" href="#signup">Start Ultra</a></div>
+        <ul><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Everything in Pro</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Unlimited AI replies</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Top-tier models, priority speed</li><li><svg class="i" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>Shared projects and history export</li></ul><a class="btn" href="#signup">Start Ultra</a></div>
     </div>
     <div class="payline">Pay with card, JazzCash or Easypaisa. Cancel anytime.</div>
   </div></section>
@@ -123,9 +123,10 @@
       <button class="nrow newc" id="newChatBtn" title="New chat  (Ctrl Shift O)"><span class="plus"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New chat</button>
       <button class="nrow" data-go="agents"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 5"/></svg>Agents</button>
       <button class="nrow" data-go="projects"><svg class="i" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects</button>
+      <button class="nrow hidden" data-go="admin"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 5.5 5"/></svg>Admin</button>
     </div>
     <div class="side-scroll" id="sideList"></div>
-    <div class="side-foot"><button class="ubtn" id="userBtn"><span class="uav" id="uAv">MA</span><span style="min-width:0;flex:1"><div class="un" id="uName">Muhammad Asjed</div><div class="up" id="uPlan">Free plan</div></span><svg class="i" viewBox="0 0 24 24" style="color:var(--ink-3)"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg></button></div>
+    <div class="side-foot"><button class="ubtn" id="userBtn"><span class="uav" id="uAv">U</span><span style="min-width:0;flex:1"><div class="un" id="uName">User</div><div class="up" id="uPlan">Free plan</div></span><svg class="i" viewBox="0 0 24 24" style="color:var(--ink-3)"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></svg></button></div>
   </aside>
   <div class="mscrim" id="mscrim"></div>
   <main class="main" id="main"></main>

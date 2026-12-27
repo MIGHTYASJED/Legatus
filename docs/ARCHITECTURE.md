@@ -37,8 +37,8 @@ app.js (prototype) ──thinks it talks to──►  localStorage + window.clau
 |---|---|---|---|
 | Web page | `src/Legatus.Server/wwwroot` | HTML, CSS, JavaScript | Everything you see and click |
 | Bridge | `wwwroot/js/bridge.js` | JavaScript | Connects the page to the server |
-| Server | `src/Legatus.Server` | ASP.NET Core 8 minimal APIs, cookie auth, rate limiting, `HttpClient` | Accounts, saving, AI |
-| Database | `database/*.sql` | SQL Server, T-SQL | 19 tables (one with a `VECTOR` column), 1 trigger, 3 procedures, 2 views |
+| Server | `src/Legatus.Server` | ASP.NET Core 8 minimal APIs, cookie auth, rate limiting, `HttpClient` | Accounts, saving, AI, admin dashboard |
+| Database | `database/*.sql` | SQL Server, T-SQL | 23 relational tables (24 with a vector cache on SQL Server 2016+), 1 trigger, 4 procedures, 2 views |
 | Desktop | `src/Legatus.Desktop` | WPF + WebView2 | A Windows window around the page |
 
 The server uses **raw, parameterised SQL** through `Microsoft.Data.SqlClient` (no

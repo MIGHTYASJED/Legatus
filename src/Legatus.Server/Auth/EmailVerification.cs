@@ -19,10 +19,10 @@ public sealed class EmailVerification
 
     private readonly Database _database;
     private readonly PasswordHasher _hasher;
-    private readonly EmailSender _email;
+    private readonly IEmailSender _email;
     private readonly ILogger<EmailVerification> _logger;
 
-    public EmailVerification(Database database, PasswordHasher hasher, EmailSender email, ILogger<EmailVerification> logger)
+    public EmailVerification(Database database, PasswordHasher hasher, IEmailSender email, ILogger<EmailVerification> logger)
     {
         _database = database;
         _hasher = hasher;

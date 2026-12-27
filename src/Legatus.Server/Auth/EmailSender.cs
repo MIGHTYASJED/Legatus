@@ -16,11 +16,16 @@ public sealed class EmailOptions
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Host) && !string.IsNullOrWhiteSpace(From);
 }
 
+public interface IEmailSender
+{
+    Task SendAsync(string to, string subject, string body, CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Sends plain-text emails over SMTP with STARTTLS (port 587).
 /// While developing without an SMTP server, the email is written to the server log instead.
 /// </summary>
-public sealed class EmailSender
+public sealed class EmailSender : IEmailSender
 {
     private readonly EmailOptions _options;
     private readonly IHostEnvironment _environment;

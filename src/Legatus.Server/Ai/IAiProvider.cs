@@ -13,7 +13,12 @@ public interface IAiProvider
     string ModelFor(string tier);
 
     /// <summary>Sends the prompt and calls onText with each new piece of the reply as it arrives.</summary>
-    Task StreamAsync(string prompt, string tier, Func<string, Task> onText, CancellationToken cancellationToken);
+    Task StreamAsync(
+        string prompt,
+        string tier,
+        Func<string, Task> onText,
+        CancellationToken cancellationToken,
+        string? apiKey = null);
 }
 
 /// <summary>An error returned by a provider's API, with its HTTP status code.</summary>
