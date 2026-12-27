@@ -86,23 +86,6 @@ GO
 Migration 10 has not been applied to the existing `Legatus` database. Do not run it until
 the backup succeeds and the database owner explicitly approves.
 
-## Integration tests
-
-The server integration tests run against a newly created, uniquely named database and drop
-only that database when complete. They refuse to start unless
-`LEGATUS_TEST_SQL_CONNECTION_STRING` has `Database=master`; never point it at the existing
-application database. The SQL login must be permitted to create and drop databases.
-
-```powershell
-$env:LEGATUS_TEST_SQL_CONNECTION_STRING = "Server=localhost;Database=master;Trusted_Connection=True;TrustServerCertificate=True"
-dotnet test Legatus.sln -c Release
-```
-
-When SQL Server is not configured, those integration tests are reported as skipped. The
-test fixture applies migrations 02 through 10 only to its disposable database, provides
-email through a local in-memory test double, and uses a temporary isolated Data Protection
-key ring.
-
 ## Second-PC verification checklist
 
 - [ ] Confirm server and client PC clocks, DNS/name resolution, and network reachability.

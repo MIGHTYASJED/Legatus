@@ -187,18 +187,13 @@ server are on the same PC.
 
 Something went wrong? Go to [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
-### Build and test
+### Build
 
-From the repository root, build both apps and run the automated tests:
+From the repository root, build both apps:
 
 ```powershell
 dotnet build Legatus.sln -c Release
-dotnet test Legatus.sln -c Release
 ```
-
-The SQL integration tests skip unless `LEGATUS_TEST_SQL_CONNECTION_STRING` points to
-SQL Server with `Database=master` and permission to create/drop a uniquely named disposable
-database. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#integration-tests) for details.
 
 ---
 

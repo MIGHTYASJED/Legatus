@@ -16,8 +16,6 @@ Legatus/
 │  ├─ 06_admin_controls.sql
 │  ├─ 07_manual_billing.sql
 │  └─ 08_password_reset.sql
-├─ tests/
-│  └─ Legatus.Server.Tests/               focused tests for embedding cosine distance
 └─ src/
    ├─ Legatus.Server/
    │  ├─ Legatus.Server.csproj, appsettings.json, Program.cs, ApiError.cs, AdminEndpoints.cs, BillingEndpoints.cs
