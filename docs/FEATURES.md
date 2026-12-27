@@ -21,7 +21,8 @@ which writes the whole state to `localStorage`; `bridge.js` then sends it to
   (`data-scroll`).
 - **Pricing in PKR or USD.** The PKR/USD switch changes Free/Pro/Ultra between
   Rs 0 / Rs 2,250 / Rs 6,750 and $0 / $8 / $24 per month. *Code:* `PRICES` (~209).
-  Display only — there are no payments.
+  The display itself does not charge users; paid-plan requests use manual bank transfer and
+  administrator review (see **Plans and admin dashboard**).
 - **Light/dark toggle** (moon/sun button) works here too.
 
 ## Accounts
@@ -30,21 +31,52 @@ which writes the whole state to `localStorage`; `bridge.js` then sends it to
 |---|---|
 | **Sign up** | Form: full name (2+ chars), email, password (8+ chars and a number; the rule chips turn green). `bridge.js` → `POST /api/auth/signup` → `PasswordHasher.Hash` (PBKDF2) → `usp_CreateUser` → rows in **Users** + **UserSettings** (not verified yet) → `EmailVerification.SendCodeAsync` emails a 6-digit code (hash saved in **EmailCodes**). No cookie yet. Errors appear under the password: "An account with this email already exists. Sign in instead." or "Too many attempts. Wait a minute and try again." |
 | **"Check your inbox" code** | Type the 6 digits from the email (typing, Backspace and pasting are handled by `app.js`). `bridge.js` → `POST /api/auth/verify` → `EmailVerification.CheckCodeAsync` → `Users.EmailVerifiedAt` set → cookie → onboarding. A code lasts 10 minutes and allows 5 tries; a wrong one shows "That code didn't match…" under the boxes. **Resend code** (after 30 s) → `POST /api/auth/resend`. No SMTP set up (Development)? The code is printed in the server window. |
-| **Sign in** | `POST /api/auth/login` → `UserRepository.FindByEmailAsync` + `PasswordHasher.Verify` → `Users.LastLoginAt` updated → cookie → `200 {name}`. Then the bridge loads your data from `GET /api/state` and opens your last chat. Wrong details: "Email or password is incorrect." Never verified: a new code is emailed and the code screen opens. |
+| **Sign in** | `POST /api/auth/login` → `UserRepository.FindByEmailAsync` + `PasswordHasher.Verify` → `Users.LastLoginAt` updated → cookie → `200 {name}`. Then the bridge loads your data from `GET /api/state` and opens your last chat. Wrong details: "Email or password is incorrect." Never verified: a new code is emailed and the code screen opens. Suspended accounts cannot sign in until reactivated by the admin. |
 | **Keep me signed in** | Ticked (default): the cookie lasts 30 days and renews while you use the app. Unticked: it ends when the browser closes. |
 | **Show password** | The eye button. |
-| **Forgot password?** | Shows "Password reset arrives with email codes". Not built yet. |
+| **Forgot password?** | Sign-in → **Forgot password?** → enter the account email → type the 6-digit reset code from email and choose a new password. The request response does not reveal whether the address has an account. Codes are hashed, expire after 10 minutes, and allow up to 5 attempts. Requires SMTP in production; see [EMAIL.md](EMAIL.md). |
 | **Continue with Google** | With a Google OAuth client set up ([SETUP §4b](SETUP.md#4b-email-codes-and-google-sign-in)): `bridge.js` → `/api/auth/google` → Google → `/signin-google` → `GoogleSignIn.OnCreatingTicketAsync` finds or creates the account by its verified email (`UserRepository.SignInWithGoogleAsync`) → same cookie as a password sign-in → back to your last chat, or onboarding for a new account. Not set up: shows "Google sign-in isn't set up on this server." |
 | **Log out** | Your name (bottom-left) → **Log out**. Unsaved changes are sent first, then `POST /api/auth/logout`, then the local copy is deleted from the browser. If that last save failed, the local copy is kept and uploaded after you next sign in to the same account. |
 | **Account gone** | If your account no longer exists (deleted, or the database was rebuilt), the server rejects your cookie on the next request and you are asked to sign in again. |
 | **Session ended** | If a save gets `401`, you are sent to sign-in; your unsaved changes are kept and uploaded after you sign in again with the same account. |
+
+## Plans and admin dashboard
+
+The configured admin email (`Admin:Email`, default `legatusai.app@gmail.com`) sees an
+**Admin** link after signing in. The server independently checks this email on each admin
+API request. The dashboard can search users, assign Free/Pro/Ultra, suspend or reactivate
+accounts, review AI-call history and changes, and set shared Claude/Gemini/Groq/OpenRouter
+keys. Admin-entered keys are encrypted with ASP.NET Core Data Protection, and the API
+returns only whether a provider is configured, never its key.
+
+| Plan | Daily `/api/ai/complete` requests | Council roster | Debate rounds |
+|---|---:|---|---:|
+| Free | 25 | Up to 3 agents plus Moderator | 2 |
+| Pro | 1,000 | Unlimited agents | 5 |
+| Ultra | Unlimited | Unlimited agents | 5 |
+
+From **Plan & billing** in the account menu, users can see bank-transfer details and submit
+one pending Pro/Ultra request with a transaction reference and payment screenshot. The admin
+reviews the evidence and approves or rejects the request; approval activates the selected
+plan. There is no payment gateway or automatic charge.
+
+Daily limits reset on the UTC calendar day. A chat AI request uses one daily allowance,
+including failed attempts; provider fallbacks within that request do not consume additional
+allowances. The per-minute AI rate limit still applies. Plan/roster/debate limits are checked
+on the server, not just in the UI. Plan assignment is manual.
+
+**Using both Google and password sign-in:** Google-created accounts initially have no local
+password. After Google returns to Legatus, the app immediately opens **Set a password**.
+Choose one there (no current password is needed); after that either sign-in method opens the
+same account. If the Google account already has a password, no setup prompt appears.
+Settings also lets users change an existing password after entering the current one.
 
 ## Onboarding (`#welcome`)
 
 1. "What brings you here?" — Freelancing, Studying, Building a startup, Writing, Just curious.
    Each picks a starting council (e.g. Studying → Sana, Mira, Andrew).
 2. "Pick your council." Click agents on/off. The Moderator is locked on. Picking more than
-   three shows "More than 3 agents is a Pro feature — free in this prototype".
+   three requires the Pro or Ultra plan.
 3. **Start your first chat** saves `defaultRoster` (→ **UserDefaultRoster**),
    `onboarded` (→ **UserSettings.Onboarded**) and `purpose` (→ **UserSettings.Extra**).
    **Skip** just sets onboarded.
@@ -60,7 +92,7 @@ them. *Code:* `seedAgents`, `seedState` (~38–91).
 
 | Feature | How it works | Tables |
 |---|---|---|
-| **New chat** | Sidebar **New chat** or **Ctrl+Shift+O**. The empty screen greets you ("Good afternoon, Asjed."), shows the council as chips (click to add/remove), and three suggestions. The chat is only created when you send the first message; its title is made from that message (`titleOf`). | Chats, ChatAgents |
+| **New chat** | Sidebar **New chat** or **Ctrl+Shift+O**. The empty screen greets you by the signed-in user's first name (or "there" if no name is set), shows the council as chips (click to add/remove), and three suggestions. The chat is only created when you send the first message; its title is made from that message (`titleOf`). | Chats, ChatAgents |
 | **Sidebar** | **Starred** and **Recents**, newest first. The open chat expands to show its agents, **Memory** and **Chat settings**. A green dot shows a chat whose agents are still talking. | — |
 | **Chat menu (⋯)** | Star/Unstar, Rename, Move to project (or "No project"), Delete (with confirmation). Also in the header ⋯ menu, plus "Listen to the last round". | Chats.Starred, .Title, .ProjectId; delete removes the chat and (by cascade) its messages, memory, votes, files |
 | **Rename** | Click the title in the header, type, Enter (Esc cancels). | Chats.Title |
@@ -212,8 +244,9 @@ anything new is found, a line "Memory updated · 1 new note" with **View** appea
 
 **Memory by meaning (vector recall).** Before each live reply, `prepareRecall` asks the server
 which older messages, "About you" facts and agent notes are closest in meaning to your
-question (Gemini embeddings ranked by SQL Server 2025's `VECTOR_DISTANCE`, cached in
-`MemoryEmbeddings`). If that isn't possible, the same picks are made by shared keywords.
+question using Gemini embeddings. SQL Server 2025+ ranks the native vectors with
+`VECTOR_DISTANCE`; SQL Server 2016–2022 stores vectors as JSON and ranks them in the app.
+If that isn't possible, the same picks are made by shared keywords.
 Full explanation: [AI.md §5](AI.md#5-memory-vector-recall-with-keyword-recall-as-the-fallback).
 
 **Smart recall vs Total recall** (`memoryBlock`). The drawer shows "About N
@@ -269,7 +302,7 @@ keep some shortcuts for itself; the desktop app passes them through.)
 | **Theme light/dark** | Moon/sun button anywhere, user menu, Settings or search. | UserSettings.Theme |
 | **Settings** (name → Settings) | Your name; appearance; memory for new chats; default council; product name; "Live agents" status; **Reset to the starting demo** (replaces all your agents, chats and projects with the sample data, keeps you signed in; your account name is not changed). | Users.FullName, UserSettings.*, UserDefaultRoster, … |
 | **Brand names** | Click the logo (top-left) or Settings → Product name: **Legatus**, **Aegion**, **Agilion**, **Cohort**, each with a one-line meaning. Changes the name everywhere, including the browser tab. | UserSettings.Brand |
-| **View the home page** | User menu → back to the landing page while signed in. | — |
+| **View the home page** | User menu → **View the home page** shows the public landing page without signing out. If a signed-in user selects **Get started** or **Sign in**, the app returns to their current chat (or onboarding/new chat) instead of showing an account form. | — |
 | **Mobile layout** | On narrow windows the sidebar becomes a slide-in menu (☰). | — |
 
 ## Desktop control permission card
@@ -311,8 +344,10 @@ The red error line also offers **Use demo replies instead** in one prototype cas
 
 These come from the unchanged prototype or are simply not built yet:
 
-- Password reset is not built (see Accounts).
-- Pricing plans, message limits and "Pro feature" messages are display only.
+- Pricing and billing are not connected to a payment provider. Users can submit manual
+  payment requests with a reference and screenshot; an administrator reviews them and
+  applies an approved plan. Daily AI request limits and council/debate limits are enforced
+  server-side.
 - Agent **Model** and **Creativity** settings and most **Tools** have no effect.
 - Every reply's tooltip says "via Claude", even when Gemini or Groq answered
   (`AiCalls.Provider` has the truth).

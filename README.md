@@ -21,11 +21,17 @@ and where to look for what.
 - **Real accounts.** Sign up with email and password, then type the 6-digit code we email
   you. Or use **Continue with Google**. Passwords and codes are stored as PBKDF2 hashes,
   never as plain text. You stay signed in with a secure cookie.
-- **Your data in SQL Server.** Agents, chats, messages, projects and memory are saved
-  in 18 normal tables, not in a file. Each save writes only what changed.
+- **Admin dashboard.** The allow-listed administrator can find users, assign Free/Pro/Ultra,
+  suspend accounts, review AI usage, and manage shared provider keys. Keys are encrypted at rest.
+- **Password recovery and manual billing.** Users can reset a password by email code and
+  request a paid plan with payment evidence for administrator review; no payment gateway is connected.
+- **Your data in SQL Server.** Agents, chats, messages, projects, account controls, billing
+  requests and memory are saved in 23 relational tables plus a vector cache when enabled,
+  not in a file. Each save writes only what changed.
 - **Memory by meaning (vector recall).** Before each reply, the notes closest in meaning to
-  your question are found with Gemini embeddings and SQL Server 2025's `VECTOR_DISTANCE`,
-  with keyword matching as an automatic fallback.
+  your question are found with Gemini embeddings. SQL Server 2025+ ranks them with its
+  native vector type; SQL Server 2016–2022 stores vectors as JSON and ranks them in the app.
+  Keyword matching remains the automatic fallback.
 - **Live AI agents** through Claude, with automatic fallback to Groq, then Gemini, then
   OpenRouter if one fails. Replies stream in word by word. Every AI call is logged in the `AiCalls` table.
 - **Four ways to answer:** Auto (the Moderator picks), Quick (one agent), Everyone, Debate.
@@ -46,8 +52,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for every feature and how it works end 
 
 ### Honest limitations
 
-- **"Forgot password"** is not built yet. Accounts made with Google have no password;
-  they always sign in with Google.
+- Password reset uses an email code, so SMTP must be configured for real reset emails.
+  Accounts made with Google can also set a password from profile → Settings.
 - Email codes need an SMTP account (e.g. Gmail with an app password). Without one, while
   developing, the code is printed in the server window instead of emailed.
 - Google sign-in needs your own Google OAuth client id and secret
@@ -93,7 +99,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for every feature and how it works end 
                  ▼
  ┌──────────────────────────────────────────────────────────────────────────────┐
  │  SQL Server  ·  database "Legatus"                                           │
- │  19 tables (incl. VECTOR memory) · 1 trigger · 3 procedures · 2 views        │
+ │  23 relational tables + a vector cache when enabled · 1 trigger                │
+ │  4 procedures · 2 views                                                       │
  └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -107,7 +114,7 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 | You need | Get it from | Notes |
 |---|---|---|
-| .NET SDK 8 or newer | https://dotnet.microsoft.com/download | Check with `dotnet --version` (8.x or higher, e.g. 10.x). The apps target .NET 8 but run on a newer .NET too (`<RollForward>Major</RollForward>`). |
+| .NET 8 SDK or newer | https://dotnet.microsoft.com/download | The server and desktop projects target .NET 8. |
 | SQL Server 2019/2022 **Express** or **Developer** | https://www.microsoft.com/sql-server/sql-server-downloads | Both are free |
 | SQL Server Management Studio (SSMS) | https://learn.microsoft.com/sql/ssms/download-sql-server-management-studio-ssms | To run the scripts |
 | Visual Studio 2022 *or* VS Code | https://visualstudio.microsoft.com/vs/ · https://code.visualstudio.com | VS workloads: "ASP.NET and web development" + ".NET desktop development". VS Code: install "C# Dev Kit" |
@@ -125,9 +132,17 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    database\03_triggers_procedures_views.sql
    database\04_email_codes_and_faster_saves.sql
    database\05_vector_memory.sql
+   database\06_admin_controls.sql
+   database\07_manual_billing.sql
+   database\08_password_reset.sql
+   database\09_multi_provider_keys.sql
+   database\10_login_lockout.sql
    ```
-   Already have the database from before? Just run `04` and `05`; they only add what is missing.
-   (`05` needs SQL Server 2025 for vectors; on older versions it skips and keyword recall is used.)
+   Already have the database from before? Run `04` through `09`; they only add what is missing.
+   (`05` creates a JSON-backed cache on SQL Server 2016–2022 and a native vector table on
+   SQL Server 2025+. SQL Server versions older than 2016 use keyword recall.)
+   Sign in with `legatusai.app@gmail.com` to see the Admin item in the sidebar. Other accounts
+   cannot use the admin API, even if they navigate to its URL.
 
 3. **Check the connection string** in `src\Legatus.Server\appsettings.json`.
    The default works for a *default instance* with Windows login:
@@ -161,11 +176,29 @@ More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
    dotnet run
    ```
 
+For another PC or a production host, configure the listening address, desktop `ServerUrl`,
+SQL access, HTTPS, and Data Protection keys as described in
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). `localhost` is only correct when the client and
+server are on the same PC.
+
 7. Click **Get started**, create an account, and type the 6-digit code from your email
    (no SMTP set up yet? the server window shows it: `Your Legatus code is 123456`).
    Pick your council and ask your first question.
 
 Something went wrong? Go to [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+
+### Build and test
+
+From the repository root, build both apps and run the automated tests:
+
+```powershell
+dotnet build Legatus.sln -c Release
+dotnet test Legatus.sln -c Release
+```
+
+The SQL integration tests skip unless `LEGATUS_TEST_SQL_CONNECTION_STRING` points to
+SQL Server with `Database=master` and permission to create/drop a uniquely named disposable
+database. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#integration-tests) for details.
 
 ---
 
@@ -177,6 +210,7 @@ Something went wrong? Go to [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 | [docs/SETUP.md](docs/SETUP.md) | install everything step by step, get API keys, run from Visual Studio |
 | [docs/EMAIL.md](docs/EMAIL.md) | make the 6-digit codes really arrive by email (Gmail App Password) |
 | [docs/PRODUCTION.md](docs/PRODUCTION.md) | run in Production mode instead of Development, or publish a build |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | configure server URLs, remote PC access, HTTPS and protected Data Protection keys |
 | [docs/AI.md](docs/AI.md) | understand the AI providers, models, prompts, Moderator and memory recall |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | understand how a request flows, how saving works, and where the OOP is |
 | [docs/FILES.md](docs/FILES.md) | find which file does what (including a map of `app.js`) |
@@ -186,11 +220,18 @@ Something went wrong? Go to [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | fix a problem |
 | [docs/VIVA.md](docs/VIVA.md) | prepare for the viva |
 
+## Build
+
+```powershell
+dotnet build Legatus.sln -c Release
+```
+
+
 ## Repository layout
 
 ```
 Legatus.sln
-database/                         SQL scripts (run 01, 02, 03, 04, 05 in order)
+database/                         SQL scripts (run 01 through 10 in order)
 src/Legatus.Server/               ASP.NET Core 8 server + the web page (wwwroot)
 src/Legatus.Desktop/              WPF desktop app (WebView2)
 docs/                             these documents

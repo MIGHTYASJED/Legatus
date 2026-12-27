@@ -1,11 +1,14 @@
 using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
+using Legatus.Server;
 using Legatus.Server.Ai;
 using Legatus.Server.Auth;
 using Legatus.Server.Data;
 using Legatus.Server.State;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -15,12 +18,58 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<Database>();
 builder.Services.AddSingleton<UserRepository>();
 builder.Services.AddSingleton<StateRepository>();
+builder.Services.AddSingleton<AdminRepository>();
+builder.Services.AddSingleton<BillingRepository>();
+builder.Services.AddSingleton<PlanUsageService>();
 
 // Accounts
 builder.Services.AddSingleton<PasswordHasher>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
-builder.Services.AddSingleton<EmailSender>();
+builder.Services.AddSingleton<IEmailSender, EmailSender>();
 builder.Services.AddSingleton<EmailVerification>();
+builder.Services.AddSingleton<PasswordResetService>();
+IDataProtectionBuilder dataProtection = builder.Services.AddDataProtection().SetApplicationName("Legatus");
+string? keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
+if (builder.Environment.IsProduction())
+{
+    if (string.IsNullOrWhiteSpace(keyRingPath) || !Path.IsPathFullyQualified(keyRingPath))
+    {
+        throw new InvalidOperationException(
+            "Production requires DataProtection:KeyRingPath to be an absolute, durable directory shared by all server instances.");
+    }
+
+    string? certificateThumbprint = builder.Configuration["DataProtection:CertificateThumbprint"]?
+        .Replace(" ", "", StringComparison.Ordinal);
+    if (string.IsNullOrWhiteSpace(certificateThumbprint))
+    {
+        throw new InvalidOperationException(
+            "Production requires DataProtection:CertificateThumbprint for a private-key certificate in LocalMachine\\My.");
+    }
+
+    using var certificateStore = new X509Store(StoreName.My, StoreLocation.LocalMachine);
+    certificateStore.Open(OpenFlags.ReadOnly);
+    X509Certificate2? certificate = certificateStore.Certificates
+        .Find(X509FindType.FindByThumbprint, certificateThumbprint, validOnly: true)
+        .Cast<X509Certificate2>()
+        .FirstOrDefault(candidate => candidate.HasPrivateKey);
+    if (certificate is null)
+    {
+        throw new InvalidOperationException(
+            $"The Data Protection certificate '{certificateThumbprint}' was not found with a private key in LocalMachine\\My.");
+    }
+
+    Directory.CreateDirectory(keyRingPath);
+    dataProtection
+        .PersistKeysToFileSystem(new DirectoryInfo(keyRingPath))
+        .ProtectKeysWithCertificate(certificate);
+}
+else if (!string.IsNullOrWhiteSpace(keyRingPath))
+{
+    Directory.CreateDirectory(keyRingPath);
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keyRingPath));
+}
+
+builder.Services.AddSingleton<ProviderKeyVault>();
 AuthenticationBuilder authentication = builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -78,6 +127,14 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("recall", context => RateLimitPartition.GetFixedWindowLimiter(
         partitionKey: context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
         factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+
+    options.AddPolicy("admin", context => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+
+    options.AddPolicy("billing", context => RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey: context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous",
+        factory: _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(1) }));
 });
 
 // AI providers. Which one is tried first is set by "Ai:Order" in appsettings.json.
@@ -94,6 +151,7 @@ builder.Services.AddSingleton<Transcriber>();
 // ---------- Pipeline ----------
 
 var app = builder.Build();
+await app.Services.GetRequiredService<ProviderKeyVault>().InitializeAsync();
 
 app.UseDefaultFiles();   // "/" serves wwwroot/index.html
 app.UseStaticFiles();    // the web page: index.html, css/, js/
@@ -104,6 +162,8 @@ app.UseRateLimiter();    // after authentication, so the "ai" limit knows which 
 AuthEndpoints.Map(app);
 StateEndpoints.Map(app);
 AiEndpoints.Map(app);
+BillingEndpoints.Map(app);
+AdminEndpoints.Map(app);
 
 app.Run();
 
@@ -120,4 +180,8 @@ static async Task CheckUserStillExistsAsync(CookieValidatePrincipalContext conte
         context.RejectPrincipal();
         await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     }
+}
+
+public partial class Program
+{
 }
