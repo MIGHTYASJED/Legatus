@@ -95,6 +95,7 @@
   <section class="final"><div class="wrap"><h2>Your next decision deserves a second opinion. And a third.</h2><div style="margin-top:28px"><a class="btn pri lg" href="#signup">Convene your council</a></div></div></section>
   <footer class="lfoot"><div class="wrap"><span class="wordmark" style="font-size:17px"><span class="bname">Legatus</span></span><a href="#pricing" data-scroll="pricing">Pricing</a><a href="#faq" data-scroll="faq">FAQ</a><a href="#home">Privacy</a><a href="#home">Terms</a><span>Made in Lahore</span><span class="est">Est. 2026</span></div></footer>
 </div>
+<button class="scroll-top hidden" id="scrollTopBtn" type="button" aria-label="Scroll to top" title="Scroll to top"><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
 
 <!-- ============ AUTH ============ -->
 <div id="auth" class="hidden">
@@ -106,6 +107,18 @@
     <div class="rings"><span class="av md">A</span><span class="av md">J</span><span class="av md">A</span></div>
   </div>
   <div class="aform"><button class="thbtn auth-th" data-theme-toggle title="Light / dark"><svg class="i" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button><div class="box" id="authBox"></div></div>
+  <div class="auth-lockout-overlay hidden" id="authLockoutOverlay">
+    <section class="auth-lockout-dialog" id="authLockoutDialog" role="alertdialog" aria-modal="true" aria-labelledby="authLockoutTitle" aria-describedby="authLockoutMessage">
+      <div class="auth-lockout-icon" aria-hidden="true">
+        <svg class="warning-icon" viewBox="0 0 48 48"><path d="M24 5 45 42H3L24 5Z"/><path d="M24 17v12M24 35v.5"/></svg>
+        <svg class="blocked-icon" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20"/><path d="m17 17 14 14m0-14L17 31"/></svg>
+      </div>
+      <h2 id="authLockoutTitle"></h2>
+      <p id="authLockoutMessage"></p>
+      <button class="btn pri lg" id="lockoutContinue" type="button">Continue to sign in</button>
+      <a class="btn pri lg hidden" id="lockoutHome" href="#home">Back to Home</a>
+    </section>
+  </div>
 </div>
 
 <!-- ============ ONBOARDING ============ -->

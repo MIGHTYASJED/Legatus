@@ -292,14 +292,11 @@
       }
 
       if (!res.ok) {
-        const warning = byId('lockoutWarning');
         if (res.status === 401 && body.attempts === 12) {
-          warning.textContent = 'Warning: 12th incorrect attempt. One more incorrect attempt will block your account and require admin approval.';
-          warning.classList.remove('hidden');
-          byId('auth').classList.add('auth-lockout-warning');
-        } else if (body.code === 'account_locked' || body.code === 'account_suspended') {
-          warning?.classList.add('hidden');
-          byId('auth').classList.remove('auth-lockout-warning');
+          showLockoutNotice(false);
+        } else if (body.code === 'account_locked' ||
+                   body.code === 'account_suspended' && /blocked after 13 incorrect passwords/i.test(body.message || '')) {
+          showLockoutNotice(true);
         }
         fail(res.status === 429 ? 'Too many attempts. Wait a minute and try again.' : body.message || 'Something went wrong. Try again.');
         return;
@@ -321,6 +318,28 @@
     } catch (e) {
       fail('Can\'t reach the Legatus server. Is it running?');
     }
+  }, true);
+
+  function showLockoutNotice(blocked) {
+    const overlay = byId('authLockoutOverlay');
+    if (!overlay) return;
+
+    byId('authLockoutTitle').textContent = blocked ? 'Account Blocked' : 'Sign-in warning';
+    byId('authLockoutMessage').textContent = blocked
+      ? 'Your account has been blocked after 13 incorrect sign-in attempts. For your security, access is paused until an administrator reviews your account.'
+      : 'This was your 12th incorrect sign-in attempt. One more incorrect attempt will block your account and require administrator approval.';
+    byId('lockoutContinue').classList.toggle('hidden', blocked);
+    byId('lockoutHome').classList.toggle('hidden', !blocked);
+    overlay.classList.toggle('blocked', blocked);
+    overlay.classList.toggle('warning', !blocked);
+    overlay.classList.remove('hidden');
+    (blocked ? byId('lockoutHome') : byId('lockoutContinue')).focus();
+  }
+
+  document.addEventListener('click', event => {
+    if (!event.target.closest('#lockoutContinue')) return;
+    byId('authLockoutOverlay').classList.add('hidden');
+    byId('aSubmit')?.focus();
   }, true);
 
   document.addEventListener('submit', async event => {
