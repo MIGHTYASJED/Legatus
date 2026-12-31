@@ -180,6 +180,7 @@ function route(){
   const h=(location.hash||'').slice(1)||'home';closePop();
   if(h==='home'||h==='how'||h==='pricing'||h==='faq'){show('site');document.body.style.overflow='';if(h!=='home')setTimeout(()=>$('#'+h)?.scrollIntoView({behavior:'smooth'}),30);else scrollTo(0,0);startDemo();return}
   stopDemo();
+  $('#scrollTopBtn').classList.add('hidden');
   if(S.signed&&['login','signup','verify','forgot','reset'].includes(h)){
     const page=!S.onboarded?'welcome':S.cur&&chatById(S.cur)?'chat-'+S.cur:'new';
     location.replace('#'+page);return;
@@ -213,6 +214,8 @@ function newDraft(project=null){const p=project?projById(project):null;return {a
    ===================================================================== */
 $('#site').addEventListener('click',e=>{const s=e.target.closest('[data-scroll]');if(s){e.preventDefault();$('#'+s.dataset.scroll)?.scrollIntoView({behavior:'smooth'})}});
 addEventListener('scroll',()=>$('#lnav').classList.toggle('scrolled',scrollY>8));
+addEventListener('scroll',()=>$('#scrollTopBtn').classList.toggle('hidden',scrollY<400||$('#site').classList.contains('hidden')));
+$('#scrollTopBtn').addEventListener('click',()=>scrollTo({top:0,behavior:'smooth'}));
 const PRICES={pkr:['Rs 0','Rs 2,250','Rs 6,750'],usd:['$0','$8','$24']};
 $('#curSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$$('#curSeg button').forEach(x=>x.classList.toggle('on',x===b));$$('.plan .pr').forEach((p,i)=>p.innerHTML=PRICES[b.dataset.cur][i]+'<small> / month</small>')});
 const DEMO=['Your reviews justify it. Raise it for new clients only.','Package it instead: sell a $400 fixed-scope project, not hours.','You may lose two clients. Can you afford that this month? Keep the old ones until March.'];
@@ -286,13 +289,14 @@ function renderAuth(mode){
     <form id="aForm" novalidate>
       ${up?`<div class="field"><div class="label">Full name</div><input class="input" id="fName" autocomplete="name" value="${esc(S.user.name||'')}"></div>`:''}
       <div class="field"><div class="label">Email</div><input class="input" id="fEmail" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(S.user.email||'')}"><div class="err hidden" id="eErr">Enter a valid email.</div></div>
-      <div class="field"><div class="label">Password ${up?'':'<a href="#login" id="forgot">Forgot password?</a>'}</div>${up?'':'<div class="lockout-warning hidden" id="lockoutWarning" role="alert" aria-live="polite"></div>'}<div class="pw"><input class="input" id="fPw" type="password" autocomplete="${up?'new-password':'current-password'}"><button type="button" class="ibtn eye" id="eye" aria-label="Show password">${ic(I.eye)}</button></div>
+      <div class="field"><div class="label">Password ${up?'':'<a href="#login" id="forgot">Forgot password?</a>'}</div><div class="pw"><input class="input" id="fPw" type="password" autocomplete="${up?'new-password':'current-password'}"><button type="button" class="ibtn eye" id="eye" aria-label="Show password">${ic(I.eye)}</button></div>
         ${up?'<div class="rules"><span id="r8">8+ characters</span><span id="rn">One number</span></div>':''}<div class="err hidden" id="pErr">Email or password is incorrect.</div></div>
       ${up?'':`<label class="chk"><span class="check on" id="keep">${ic(I.check)}</span>Keep me signed in</label>`}
       <button class="btn pri lg" id="aSubmit" style="width:100%" ${up?'disabled':''}>${up?'Create account':'Sign in'}</button>
     </form>
     ${up?'<div class="legal">By continuing you agree to our <a href="#home">Terms</a> and <a href="#home">Privacy Policy</a>.</div>':''}
-    <div class="switch">${up?'Already have an account? <a href="#login">Sign in</a>':'New here? <a href="#signup">Create an account</a>'}</div>`;
+    <div class="switch">${up?'Already have an account? <a href="#login">Sign in</a>':'New here? <a href="#signup">Create an account</a>'}</div>
+    <a class="btn ghost auth-home" href="#home">${ic(I.arrowl)}Back to Home</a>`;
   const pw=$('#fPw'),em=$('#fEmail');
   const valid=()=>{const e=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em.value.trim());if(!up)return e&&pw.value.length>0;
     const r8=pw.value.length>=8,rn=/\d/.test(pw.value);$('#r8').classList.toggle('ok',r8);$('#rn').classList.toggle('ok',rn);return e&&r8&&rn&&$('#fName').value.trim().length>1};
